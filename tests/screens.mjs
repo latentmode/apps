@@ -322,6 +322,7 @@ try {
     const snapshot = await (await route.fetch()).json()
     snapshot.services.agents.codex = true
     snapshot.services.agents.agy = true
+    snapshot.services.flint = ["fixture"]
     await route.fulfill({ json: snapshot })
   })
   await open("agent")
@@ -383,7 +384,13 @@ try {
   await p.locator(".pick").click()
   await snap("picker")
   await opaque(".model-selector__popover")
-  await p.keyboard.press("Escape")
+  const modelMenu = p.locator(".model-selector__popover")
+  await modelMenu.getByText("fixture", { exact: true }).click()
+  await p.getByText("Local project files · Read only").waitFor()
+  await btn("Explore project").waitFor()
+  assert.equal(await btn("Run tests").count(), 0)
+  await p.locator(".pick").click()
+  await modelMenu.getByText("Codex", { exact: true }).click()
   const access = p.locator(".accessTrigger")
   await btn("Access mode, Full access").waitFor()
   assert.equal(await btn("Plan").count(), 0)

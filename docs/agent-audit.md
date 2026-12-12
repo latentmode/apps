@@ -1,21 +1,23 @@
 # Latent Agent audit
 
-## Tool coverage in 0.1.2
+## Tool coverage in 0.1.3
 
 Agent can complete a file edit and run tests through an installed coding client. Tool availability depends on the selected provider. This comparison covers the implementation and documented product features. A controlled comparison of task success rates is still outstanding.
 
 | Workflow | Latent Agent | Reference and gap |
 | --- | --- | --- |
-| Find, edit and test code | [Client adapters](../apps/runner/clients.ts) connect Codex, Claude Code and Antigravity to the chosen directory and handle tool approvals. [Flint and OpenRouter](../apps/runner/providers.ts) currently stream text with attached context. They have no project tools in Latent. | [OpenCode tools](https://opencode.ai/docs/tools/) expose file operations, patches and shell execution through a common interface. |
+| Find, edit and test code | [Client adapters](../apps/runner/clients.ts) connect Codex, Claude Code and Antigravity to the chosen directory and handle tool approvals. [Flint tools](../apps/runner/project-tools.ts) provide read-only listing, reading and literal search on demand. OpenRouter uses conversation text and attachments. | [OpenCode tools](https://opencode.ai/docs/tools/) expose file operations, patches and shell execution through a common interface. |
 | Continue a task | [Sessions](../apps/runner/sessions.ts) start a fresh process each turn and replay a bounded transcript. A follow-up can require re-reading files or repeating searches. | [T3 Code](https://t3.codes/docs) supports steering and delegation. The first improvement here would be to resume a compatible client session for the same chat, folder, provider and access mode. |
 | Review work | [Project changes](../apps/runner/projects.ts) shows the working tree relative to Git, which can include edits the user made before the turn. Plain folders work without Git. | [T3 Code diffs](https://t3.codes/docs/diffs) support per-turn review and inline comments. Its [terminal](https://t3.codes/docs/terminal) gives direct access to the host shell. Latent shows activity summaries and has no integrated terminal. |
 | Research and extend | Searching the sidebar finds local history. The embedded browser is user-operated. A client may offer additional tools through its own configuration. | [T3 Chat](https://t3.chat/faq) exposes web search. [OpenCode](https://opencode.ai/docs/tools/) supports web retrieval, agent questions and subagents. Latent has no common interface for these across providers. |
 
-**First priority for local models** is a tool loop for folder-scoped reads and search, followed by reviewed patches and test commands for models that support tool calls. Keep command and file approvals in the runner. A useful acceptance test is to fix a failing test in a plain folder, decline a second edit, and verify the result, the untouched files and the absence of a new Git repository.
+**Next for local models** are reviewed patches and test commands for models that support tool calls. Keep command and file approvals in the runner. A useful acceptance test is to fix a failing test in a plain folder, decline a second edit, and verify the result, the untouched files and the absence of a new Git repository.
 
 **First priority for subscription clients** is reliable follow-up context and visible command results. Track each turn's changes separately so a user can review what the agent did without mixing in their existing edits. Use the same multi-turn fixtures with each client and compare test outcomes, unexpected edits, repeated tool calls and time to first useful action.
 
 ## What changed
+
+Flint receives a stable project name and three tool definitions in Agent. Only a tool call triggers file inspection. Each turn allows up to five rounds, eight calls and roughly 12,000 characters of results. Repeated requests for the same excerpt return a reminder. Raw tool results never enter saved history. An answer can cite or quote a file and the model can read it again on a later turn.
 
 The activity log used to occupy a column beside the answer. [Conversation](../packages/ui/Conversation.tsx) now puts expandable tool activity above the answer in the same HeroUI message body. A model substitution appears beside the reply controls. Select the model name to see the reason. This works with previously saved messages.
 

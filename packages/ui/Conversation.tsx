@@ -339,7 +339,9 @@ export function Conversation(props: ConversationProps) {
     : agent
       ? cli
         ? taskIdeas.filter((idea) => props.git || !idea.needsGit)
-        : codeIdeas
+        : choice.engine === "flint"
+          ? [taskIdeas[0], ...codeIdeas.slice(1)]
+          : codeIdeas
       : chatIdeas
   function set(text: string) {
     update(text)
@@ -481,7 +483,11 @@ export function Conversation(props: ConversationProps) {
             </div>
           )}
           {agent && !cli && (
-            <div className="notice">Model only · Attach text or code for context. No project tools.</div>
+            <div className="notice">
+              {choice.engine === "flint"
+                ? "Local project files · Read only"
+                : "Model only · Attach text or code for context. No project tools."}
+            </div>
           )}
           <PromptInput
             variant="primary"

@@ -105,7 +105,11 @@ Launch any app from **Applications**. The first app starts the runner and the ot
 | OpenRouter | All three apps | Enter an API key and model ID in Settings and save. The key goes in macOS Keychain. |
 | Codex, Claude Code, Antigravity | Agent | Install and sign in to `codex`, `claude`, or `agy` on this Mac. Select the client in the composer. |
 
-The runner reads Flint's port and key from macOS preferences. A foreground runner also accepts `FLINT_PORT`, `FLINT_API_KEY`, and `OPENROUTER_API_KEY`. Flint and OpenRouter use Pi AI's OpenAI-compatible stream. In Agent they work with the conversation and attached text. Use a coding client for project tools.
+The runner reads Flint's port and key from macOS preferences. A foreground runner also accepts `FLINT_PORT`, `FLINT_API_KEY`, and `OPENROUTER_API_KEY`. Flint and OpenRouter use Pi AI's OpenAI-compatible stream.
+
+In Agent, Flint models that support tool calls can list, read and search the connected folder. Each request includes the folder name and tool definitions. File contents go to the local model on demand and stay within that turn. The chat retains the answer, which may quote files, and activity labels. Hidden paths, common credential filenames, ignored paths, symlinks and generated directories are filtered. Other files can still contain sensitive information. Connect only folders you trust.
+
+OpenRouter uses the conversation and attached text. If you switch providers, earlier replies remain part of the conversation. For edits and command execution, use a coding client.
 
 Agent starts a fresh client session in the project for each request and supplies recent conversation context. It exchanges prompts and decisions over standard input and output. Clients handle sign-in, quotas, and organization policies. The access menu is hidden for text-only providers.
 

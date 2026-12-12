@@ -1,10 +1,11 @@
 import type { Writing } from "../../packages/protocol/manuscript"
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript"
 import { homedir } from "node:os"
-import type { Context, Model } from "@earendil-works/pi-ai"
+import type { AssistantMessage, Context, Model } from "@earendil-works/pi-ai"
 import type { Access, Character, Engine, Line, Services, Story, Thread } from "../../packages/protocol"
 import { isCLI } from "../../packages/protocol"
 import { runCLI } from "./sessions"
+import { projectTools } from "./project-tools"
 
 export const keySlot = { service: "com.latentapps.runner", name: "openrouter" }
 const home = homedir()
@@ -139,8 +140,12 @@ export async function run(request: Run, cast: Character[] = []) {
         url: "https://openrouter.ai/api/v1",
         key: process.env.OPENROUTER_API_KEY || (await Bun.secrets.get(keySlot)),
       }
-  if (!connection.key) throw Error("Add your OpenRouter key in Settings.")
-  const prompt = instructions(request.character, request.story, cast, writing)
+  const apiKey = connection.key
+  if (!apiKey) throw Error("Add your OpenRouter key in Settings.")
+  const project =
+    local && thread.app === "agent" && request.cwd
+      ? projectTools(request.cwd, signal, request.activity)
+      : undefined
   const model: Model<"openai-completions"> = {
     id,
     name: id,
@@ -160,7 +165,8 @@ export async function run(request: Run, cast: Character[] = []) {
     },
   }
   const context: Context = {
-    systemPrompt: prompt,
+    systemPrompt: project?.systemPrompt ?? instructions(request.character, request.story, cast, writing),
+    tools: project?.tools,
     messages: turns.map((line, i) => {
       const text =
         line.text +
@@ -186,30 +192,51 @@ export async function run(request: Run, cast: Character[] = []) {
     }),
   }
   const { stream } = await import("@earendil-works/pi-ai/api/openai-completions")
-  const events = stream(model, normalizeContext(context), {
-    apiKey: connection.key,
-    signal,
-    temperature: writing?.mode === "edit" ? 0.2 : request.story || request.character?.title ? 0.82 : 0.7,
-    maxTokens: 4096,
-    samplingParams: local
-      ? { top_k: 64, top_p: 0.95, chat_template_kwargs: { enable_thinking: false } }
-      : undefined,
-    fetch: ((input: RequestInfo | URL, init?: RequestInit) =>
-      fetch(input, { ...init, redirect: "error" })) as typeof fetch,
-  })
-  for await (const ev of events) {
-    if (ev.type === "text_delta") request.text(ev.delta)
-    if (writing && ev.type === "done" && ev.reason === "length")
-      throw Error("The response was cut off. Select a shorter passage and retry.")
-    if (ev.type === "error") {
-      const message = (ev.error.errorMessage || "Generation failed.")
-        .replaceAll(connection.key, "[hidden]")
-        .slice(0, 450)
-      throw Error(
-        local && /connect|fetch failed/i.test(message)
-          ? "Start Flint and load a model, then retry."
-          : message,
-      )
+  const generate = () =>
+    stream(model, normalizeContext(context), {
+      apiKey,
+      signal,
+      temperature:
+        project || writing?.mode === "edit" ? 0.2 : request.story || request.character?.title ? 0.82 : 0.7,
+      maxTokens: 4096,
+      samplingParams: local
+        ? { top_k: 64, top_p: 0.95, chat_template_kwargs: { enable_thinking: false } }
+        : undefined,
+      fetch: ((input: RequestInfo | URL, init?: RequestInit) =>
+        fetch(input, { ...init, redirect: "error" })) as typeof fetch,
+    })
+  for (let round = 0; ; round++) {
+    signal.throwIfAborted()
+    let reply: AssistantMessage | undefined
+    let emitted = false
+    for await (const ev of generate()) {
+      if (ev.type === "done") reply = ev.message
+      if (ev.type === "text_delta" && ev.delta) {
+        emitted = true
+        request.text(ev.delta)
+      }
+      if (writing && ev.type === "done" && ev.reason === "length")
+        throw Error("The response was cut off. Select a shorter passage and retry.")
+      if (ev.type === "error") {
+        const message = (ev.error.errorMessage || "Generation failed.")
+          .replaceAll(apiKey, "[hidden]")
+          .slice(0, 450)
+        throw Error(
+          local && /connect|fetch failed/i.test(message)
+            ? "Start Flint and load a model, then retry."
+            : message,
+        )
+      }
     }
+    if (!project || !reply) return
+    const calls = reply.content.filter((part) => part.type === "toolCall")
+    if (!calls.length) return
+    if (!context.tools || calls.length > 16)
+      throw Error("Flint exceeded the project inspection limit. Try a more specific question.")
+    if (emitted) request.text("\n\n")
+    // Keep tool exchanges in this generation only. The thread stores the answer and activity labels.
+    context.messages.push(reply)
+    for (const call of calls) context.messages.push(await project.execute(call))
+    if (round >= 4 || project.exhausted) context.tools = undefined
   }
 }
