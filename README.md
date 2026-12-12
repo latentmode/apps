@@ -14,15 +14,17 @@ The screenshots below use sample data.
 
 ## Latent Chat
 
-Start typing when the window opens, or pick **Ideas** to add an editable prompt. Attach a text or code file, switch models, or branch from an earlier message. Replies render Markdown as they stream. Copy a single code block or the full Markdown source.
+Start typing when the window opens, or choose **Write**, **Brainstorm**, or **Explain** below the composer to insert an editable prompt. Use the model name in the heading to switch models before sending. You can attach a text or code file or branch from an earlier message. Replies render Markdown as they stream. Copy a single code block or the full Markdown source.
 
 ![Latent Chat with recent conversations and a focused message composer](docs/images/chat.png)
 
 ## Latent Scenes
 
-Open **Latent Scenes** directly from Applications. Its library brings together stories, characters, and roleplay. Give a character a portrait, voice, setting, and opening line, then start a conversation. Stories and character conversations created in older versions of Chat appear here automatically.
+Open **Latent Scenes** directly from Applications. Its library brings together stories, characters, and roleplay. Give a character a portrait or colored initials, a voice, a setting, and an opening line. Choose their name to start a new scene or **Resume** to return to your latest conversation. Stories and character conversations created in older versions of Chat appear here automatically.
 
 ![Latent Scenes showing three characters, recent roleplay, and a library of stories](docs/images/scenes.png)
+
+In a [new scene](docs/images/roleplay.png), choose another character from the heading to switch scenes. Each character keeps a separate text draft.
 
 In a manuscript, select a passage and choose **Edit** to revise it in place. Leave the selection empty to request changes across the text. Use **Continue** to add prose at the end. Review each suggestion before applying it. Changed words briefly light up in the manuscript. Export the story as Markdown at any time.
 

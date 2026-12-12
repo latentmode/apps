@@ -1,7 +1,8 @@
 import { useRef, useState, useEffect, useMemo } from "react"
-import { Button, Modal } from "@heroui/react"
+import { Button, Dropdown, Modal, Tooltip } from "@heroui/react"
 import {
   ArrowLeft,
+  ChevronDown,
   PenLine,
   Plus,
   UserPlus,
@@ -18,7 +19,7 @@ import {
   X,
   Download,
 } from "lucide-react"
-import { Scene } from "../../packages/ui/Artwork"
+import { Portrait } from "./Portrait"
 import { Segment } from "@heroui-pro/react/segment"
 import { ChatLoader } from "@heroui-pro/react/chat-loader"
 import { proposedText } from "../../packages/protocol/manuscript"
@@ -26,7 +27,7 @@ import { DiffView, Highlights, StoryHistory } from "./Changes"
 import { api, Dialog, Field, IconButton, native, type Editor } from "../../packages/ui/shared"
 import { blank, inspirations } from "./CharacterEditor"
 import { Bubble, Models, type ConversationProps } from "../../packages/ui/Conversation"
-import { words, type Story, type Character } from "../../packages/protocol"
+import { words, type Story, type Character, type Thread } from "../../packages/protocol"
 type Props = Editor & {
   characters: Character[]
   stories: Story[]
@@ -70,7 +71,62 @@ export function NewStory({
   )
 }
 
-export function Scenes({ stories, characters, edit, talk, open, create }: Props & { create: () => void }) {
+export function SceneHeading({
+  current,
+  characters,
+  talk,
+  edit,
+}: Pick<Props, "characters" | "talk" | "edit"> & { current: Character }) {
+  return (
+    <h1 className="startHeading">
+      <span>New scene with</span>
+      <Dropdown>
+        <Button variant="ghost" className="scenePerson" aria-label={"Switch character, " + current.title}>
+          <span className="ellipsis">{current.title}</span>
+          <ChevronDown size={17} aria-hidden />
+        </Button>
+        <Dropdown.Popover placement="bottom start" className="startMenu">
+          <Dropdown.Menu aria-label="Characters">
+            <Dropdown.Section aria-label="Your characters">
+              {characters.map((c) => (
+                <Dropdown.Item id={c.id} key={c.id} textValue={c.title} onAction={() => talk(c)}>
+                  <Portrait character={c} />
+                  <span className="grow ellipsis">{c.title}</span>
+                  {c.id === current.id && <Check size={15} aria-label="Current character" />}
+                </Dropdown.Item>
+              ))}
+            </Dropdown.Section>
+            <Dropdown.Section aria-label="Create">
+              <Dropdown.Item id="new" textValue="New character" onAction={() => edit(blank)}>
+                <UserPlus size={16} /> New character
+              </Dropdown.Item>
+            </Dropdown.Section>
+          </Dropdown.Menu>
+        </Dropdown.Popover>
+      </Dropdown>
+    </h1>
+  )
+}
+
+export function Scenes({
+  stories,
+  characters,
+  edit,
+  talk,
+  open,
+  create,
+  threads,
+  visit,
+}: Props & {
+  create: () => void
+  threads: Thread[]
+  visit: (t: Thread) => void
+}) {
+  // Roleplays arrive newest first. Starting a scene and resuming it are separate actions.
+  const latest = new Map<string, Thread>()
+  for (const t of threads) {
+    if (t.character && !latest.has(t.character)) latest.set(t.character, t)
+  }
   return (
     <div className="scroll">
       <div className="gallery">
@@ -82,29 +138,47 @@ export function Scenes({ stories, characters, edit, talk, open, create }: Props 
           </Button>
         </div>
         {characters.length === 0 && (
-          <p className="intro">Create a character of your own or customize one of these three.</p>
+          <p className="intro">Choose a character to customize, or create your own.</p>
         )}
         <div className="characters">
-          {(characters.length ? characters : inspirations).map((c) => (
-            <article key={c.id || c.title}>
-              <button
-                className="personCard"
-                onClick={() => (c.id ? talk(c) : edit(c))}
-                aria-label={(c.id ? "Chat with " : "Customize ") + c.title}
-              >
-                {c.portrait ? <img src={c.portrait} /> : <Scene index={c.color} />}
-                <strong>{c.title}</strong>
-                <span>{c.bio || c.greeting || "Start a conversation"}</span>
-              </button>
-              {c.id && (
-                <div className="quickEdit">
+          {(characters.length ? characters : inspirations).map((c) => {
+            const last = latest.get(c.id)
+            return (
+              <article key={c.id || c.title}>
+                <button
+                  className="personCard"
+                  onClick={() => (c.id ? talk(c) : edit(c))}
+                  aria-label={(c.id ? "Chat with " : "Customize ") + c.title}
+                  title={c.id ? "Start a new scene with " + c.title : "Customize " + c.title}
+                >
+                  <Portrait character={c} />
+                  <span className="grow">
+                    <strong className="ellipsis">{c.title}</strong>
+                    <small className="ellipsis">{c.bio || c.greeting || "Start a new scene"}</small>
+                  </span>
+                </button>
+                {last && (
+                  <Tooltip delay={400}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="resumeScene"
+                      aria-label={"Resume " + last.title}
+                      onPress={() => visit(last)}
+                    >
+                      <History size={14} /> Resume
+                    </Button>
+                    <Tooltip.Content>{last.title}</Tooltip.Content>
+                  </Tooltip>
+                )}
+                {c.id && (
                   <IconButton label={"Edit " + c.title} onPress={() => edit(c)}>
                     <PenLine />
                   </IconButton>
-                </div>
-              )}
-            </article>
-          ))}
+                )}
+              </article>
+            )
+          })}
         </div>
         <div className="sectionHeading">
           <h1>Stories</h1>
@@ -120,7 +194,7 @@ export function Scenes({ stories, characters, edit, talk, open, create }: Props 
                 <FileText size={18} />
               </span>
               <span className="grow">
-                <b>{s.title}</b>
+                <b className="ellipsis">{s.title}</b>
                 <small className="ellipsis">{s.text.slice(0, 130) || "Empty draft"}</small>
               </span>
               <span className="meta">{words(s.text).toLocaleString()} words</span>

@@ -1,0 +1,245 @@
+.scroll {
+  overflow-y: auto;
+  flex: 1;
+  padding: 0 clamp(10px, 6cqw - 10px, 62px);
+}
+.gallery {
+  margin: 0 auto 48px;
+  max-width: 780px;
+  padding-inline: 10px;
+}
+.sectionHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 28px 0 12px;
+  gap: 8px;
+}
+.sectionHeading:first-child {
+  margin-top: 16px;
+}
+.sectionHeading h1 {
+  font: 595 clamp(20px, 4cqw, 24px)/1.25 var(--font-sans);
+  letter-spacing: -0.035em;
+}
+.sectionHeading .button,
+.resumeScene {
+  font-size: 12px;
+  gap: 6px;
+}
+.sectionHeading svg {
+  width: 15px;
+  height: 15px;
+}
+.intro {
+  font-size: 13px;
+  color: var(--ghost);
+  margin: -4px 0 12px;
+}
+.characters article,
+.storyRow,
+.firstStory,
+.personCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  min-width: 0;
+}
+.characters article,
+.storyRow,
+.firstStory {
+  margin-inline: -10px;
+  padding-inline: 10px;
+  border-radius: 12px;
+}
+.characters article {
+  gap: 6px;
+}
+.personCard {
+  flex: 1;
+  padding-block: 10px;
+}
+.characters article .ic,
+.resumeScene,
+.firstStory {
+  color: var(--ghost);
+}
+.characters article .ic svg {
+  width: 15px;
+  height: 15px;
+}
+.characters article:hover,
+.storyRow:hover,
+.firstStory:hover {
+  background: var(--latent-hover);
+}
+.characters article .ic:hover,
+.resumeScene:hover,
+.firstStory:hover {
+  color: var(--strong);
+}
+.personCard strong,
+.storyRow b {
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.45;
+  letter-spacing: -0.018em;
+}
+.storyRow,
+.firstStory {
+  width: calc(100% + 20px);
+  padding-block: 10px;
+}
+.firstStory {
+  font-size: 13px;
+}
+.storyIcon,
+.firstStory > svg {
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--soft);
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  color: var(--purple);
+}
+.firstStory > svg {
+  padding: 10px;
+}
+.openingLine {
+  margin-block: 4px 12px;
+  max-height: 30dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.openingLine .actions {
+  margin: 0;
+}
+.openingLine .responseBody {
+  gap: 2px;
+}
+.portrait,
+.portraitChoice {
+  --tint: var(--purple);
+}
+.portrait {
+  --size: 38px;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tint) 14%, var(--canvas));
+}
+:is(.portrait, .portraitChoice)[data-color="Teal"] {
+  --tint: light-dark(#126b80, #7ddacc);
+}
+:is(.portrait, .portraitChoice)[data-color="Rose"] {
+  --tint: light-dark(#a83e5b, #ffa9b3);
+}
+:is(.portrait, .portraitChoice)[data-color="Blue"] {
+  --tint: light-dark(#275da3, #95bdff);
+}
+:is(.portrait, .portraitChoice)[data-color="Sage"] {
+  --tint: light-dark(#4c6d2a, #abd991);
+}
+.portrait .avatar__fallback {
+  background: transparent;
+  color: var(--tint);
+  font: 600 calc(var(--size) * 0.365)/1 var(--font-sans);
+  letter-spacing: -0.03em;
+}
+.navBtn .portrait {
+  --size: 19px;
+  margin-inline: -1.5px;
+}
+.navBtn .portrait .avatar__fallback {
+  font-size: 9px;
+}
+.left .portrait,
+.startMenu .portrait {
+  --size: 24px;
+}
+.choices {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.choices .portrait {
+  --size: 44px;
+  margin-right: 8px;
+}
+.portraitChoice {
+  flex: 0 0 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.portraitChoice::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border-radius: inherit;
+  background: var(--tint);
+}
+.portraitChoice[aria-pressed="true"]::before {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+}
+.upload {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  gap: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  border-radius: 10px;
+  color: var(--ghost);
+}
+.upload:hover,
+.portraitChoice:hover {
+  background: var(--latent-hover);
+  color: var(--strong);
+}
+.upload input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.upload:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 460px) {
+  .choices {
+    gap: 0;
+  }
+  .upload span {
+    display: none;
+  }
+}
+@container (max-width: 480px) {
+  .sectionHeading {
+    margin: 20px 0 8px;
+  }
+  .characters article {
+    gap: 2px;
+  }
+  .resumeScene {
+    padding-inline: 6px;
+  }
+  .resumeScene svg {
+    display: none;
+  }
+  .storyRow,
+  .personCard {
+    gap: 9px;
+  }
+}

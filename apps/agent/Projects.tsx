@@ -16,14 +16,14 @@ export function TaskHeading({
   start: (create: boolean) => void
 }) {
   return (
-    <h2 className="taskHeading">
+    <h2 className="startHeading">
       <span>New task in</span>
       <Dropdown>
         <Button variant="ghost" className="taskProject" aria-label={"Switch project, " + current.title}>
           <span className="ellipsis">{current.title}</span>
           <ChevronDown size={17} aria-hidden />
         </Button>
-        <Dropdown.Popover placement="bottom start" className="projectMenu">
+        <Dropdown.Popover placement="bottom start" className="startMenu">
           <Dropdown.Menu aria-label="Projects">
             <Dropdown.Section aria-label="Open projects">
               {projects.map((p) => (

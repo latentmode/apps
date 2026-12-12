@@ -161,7 +161,7 @@ small,
 .brand {
   display: flex;
   gap: 9px;
-  height: 66px;
+  height: 56px;
   align-items: center;
   padding: 0 0 0 8px;
   font-size: 14px;
@@ -181,8 +181,7 @@ small,
 .threadBtn,
 .computer,
 .projectTitle,
-.searchRow,
-.personaLabel {
+.searchRow {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -193,11 +192,11 @@ small,
 .navBtn,
 .threadRow,
 .minor {
-  height: 36px;
+  height: 32px;
   width: 100%;
   font-size: 13px;
   letter-spacing: -0.014em;
-  border-radius: 10px;
+  border-radius: 9px;
 }
 .navBtn,
 .threadBtn,
@@ -206,7 +205,7 @@ small,
 }
 .side nav {
   display: grid;
-  gap: 3px;
+  gap: 2px;
 }
 .side .new {
   font-weight: 520;
@@ -217,8 +216,7 @@ small,
 .threadRow:hover,
 .minor:hover,
 .computer:hover,
-.searchRow:hover,
-.personaLabel:hover {
+.searchRow:hover {
   background: var(--latent-hover);
 }
 .side .new:hover {
@@ -244,7 +242,7 @@ small,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 23px 0 4px;
+  margin: 14px 0 1px;
   height: 27px;
   padding: 0 3px 0 11px;
   color: var(--ghost);
@@ -266,7 +264,8 @@ small,
   display: flex;
   align-items: center;
   position: relative;
-  height: 34px;
+  height: 31px;
+  border-radius: 8px;
   margin: 1px 0;
 }
 .threadBtn {
@@ -376,8 +375,8 @@ small,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 18px 0 21px;
-  flex: 0 0 66px;
+  padding: 0 12px 0 16px;
+  flex: 0 0 50px;
   position: relative;
   gap: 8px;
   user-select: none;
@@ -479,13 +478,12 @@ small,
   flex-shrink: 0;
   position: relative;
 }
-.fresh .writebox,
 .ongoing .writebox {
-  padding: 12px 0 20px;
+  padding: 8px 0 14px;
 }
 .composer.prompt-input__shell,
 .storyAsk {
-  border-radius: 18px;
+  border-radius: 16px;
   background: var(--field-color);
   border: 0;
   box-shadow: none;
@@ -495,12 +493,12 @@ small,
   box-shadow: none;
 }
 .composer .prompt-input__textarea.textarea {
-  padding: 17px 20px 5px;
-  font: 15px/1.5 var(--font-sans);
-  min-height: 53px;
+  padding: 12px 16px 4px;
+  font: 14px/1.5 var(--font-sans);
+  min-height: 40px;
   letter-spacing: -0.01em;
   color: var(--strong);
-  margin-bottom: 59px;
+  margin-bottom: 0;
   outline: none;
   box-shadow: none;
   background: transparent;
@@ -512,7 +510,9 @@ small,
   color: var(--ghost);
 }
 .composer .prompt-input__toolbar {
-  padding: 8px 12px 12px 11px;
+  /* Keep controls below the growing textarea without a fixed overlay. */
+  position: static;
+  padding: 0 10px 8px 6px;
   align-items: center;
 }
 .composer .prompt-input__toolbar-start {
@@ -521,7 +521,7 @@ small,
   gap: 2px;
 }
 .composer .prompt-input__toolbar-end {
-  gap: 10px;
+  gap: 6px;
 }
 .composer .ic svg {
   width: 18px;
@@ -531,8 +531,8 @@ small,
 .storyAsk .button--primary {
   background: var(--accent);
   color: var(--accent-foreground);
-  width: 35px;
-  height: 35px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
 }
 .composer .send[data-disabled="true"] {
@@ -561,149 +561,145 @@ small,
   width: 14px;
   height: 14px;
 }
-/* New chat keeps a single working surface, centered until the first message. */
-.chat .conversation.fresh {
-  overflow-y: auto;
-  padding: 0 0 min(10dvh, 88px);
+/* Keep the prompt and its shortcuts together, including when the review pane is open. */
+.fresh {
+  justify-content: safe center;
+  overflow: auto;
 }
-.chat .fresh .writebox {
+.fresh .writebox {
+  padding: 16px 0 clamp(32px, 9vh, 88px);
+}
+.startHeading {
   display: flex;
-  flex-direction: column;
-  width: min(84%, 644px);
-  margin-block: auto;
-  padding-block: 0 24px;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 12px;
+  color: var(--ghost);
+  font-size: clamp(20px, 4cqw, 26px);
+  line-height: 1.25;
+  letter-spacing: -0.038em;
+  font-weight: 495;
 }
-.chat .fresh .writebox .error {
-  order: 1;
-  padding: 12px;
-}
-.chat .fresh .composer .connectModel {
-  min-width: 0;
-  gap: 4px;
-  padding-inline: 6px;
-}
-.chatGreeting {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  height: min(21cqw, 140px);
-  padding: 0 0 24px 6px;
-}
-.chatGreeting h1 {
-  position: relative;
-  font: 435 clamp(28px, 4.7cqw, 38px)/1.1 var(--serif);
-  letter-spacing: -0.04em;
-}
-.chatGreeting canvas {
-  display: block;
-  width: 59%;
-  position: absolute;
-  right: 8px;
-  bottom: -1px;
-  pointer-events: none;
-  mask-image: radial-gradient(ellipse 50% 101% at 50% 100%, #000 54%, transparent 100%);
-}
-.chat .fresh .composer.prompt-input__shell {
-  border-radius: 24px;
-  background: var(--field-color);
-}
-.chat .fresh .composer .prompt-input__textarea.textarea {
-  font-size: 17px;
-  line-height: 24px;
-  min-height: 44px;
-  padding: 0 22px;
-  margin: 20px 0 56px;
-}
-.chat .fresh .composer .prompt-input__toolbar {
-  padding: 0 2px 2px;
-}
-.chat .fresh .composer .prompt-input__toolbar-start {
+.startHeading > span:first-child {
   flex: none;
 }
-.chat .fresh .composer .prompt-input__toolbar-end {
+.startHeading :is(.taskProject, .scenePerson, .pick) {
   min-width: 0;
-  gap: 8px;
+  height: auto;
+  padding: 3px 6px;
+  border-radius: 9px;
+  gap: 6px;
+  color: var(--strong);
+  font: inherit;
+  font-weight: 600;
+  letter-spacing: inherit;
 }
-.chat .fresh .composer .pick,
-.chat .fresh .composer .ideaTrigger {
-  font-size: 13px;
-  color: color-mix(in srgb, var(--strong) 36%, var(--ghost));
-  letter-spacing: -0.012em;
-  font-weight: 480;
-}
-.chat .fresh .composer .send {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  background: var(--strong);
-  color: var(--canvas);
-}
-.chat .fresh .composer .send[data-disabled="true"] {
-  opacity: 1;
-  background: color-mix(in srgb, var(--strong) 10%, transparent);
+.startHeading svg {
   color: var(--ghost);
 }
-.ideaMenu {
-  width: min(320px, calc(100vw - 32px));
+.startHeading strong {
+  color: var(--strong);
+  padding-block: 3px;
 }
-@container (max-width:650px) {
-  .chat .fresh .writebox {
-    width: calc(100% - 44px);
-  }
-  .chatGreeting canvas {
-    width: 54%;
-  }
-  .chatGreeting {
-    padding-bottom: 18px;
-  }
+.startHeading .pickIcon {
+  display: none;
 }
-@container (max-width:490px) {
-  .chat .fresh .writebox {
-    width: calc(100% - 28px);
+.startHeading .pick > svg {
+  width: 17px;
+  height: 17px;
+}
+.composer :is(.attachFile, .connectModel) {
+  color: var(--ghost);
+  gap: 6px;
+  padding-inline: 10px;
+  font-size: 12px;
+  font-weight: 480;
+}
+.composer :is(.attachFile, .connectModel, .pick):hover {
+  color: var(--strong);
+}
+.startMenu {
+  width: min(270px, calc(100vw - 32px));
+}
+.startMenu [role="group"] + [role="group"] {
+  border-top: 1px solid var(--stroke);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+.startIdeas {
+  display: block;
+  margin-top: 8px;
+  padding-inline-start: 6px;
+}
+.startIdeas .ideas {
+  display: flex;
+  flex-flow: row wrap;
+  justify-content: flex-start;
+  gap: 4px;
+}
+.startIdeas .ideas button {
+  flex: none;
+  width: auto;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ghost);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 465;
+}
+.startIdeas .ideas button > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.startIdeas .ideas button:hover {
+  background: var(--latent-hover);
+  color: var(--strong);
+}
+.startIdeas svg {
+  width: 15px;
+  height: 15px;
+}
+.startIdeas :is(.lucide-book-open, .lucide-pen-line) {
+  color: var(--purple);
+}
+.startIdeas :is(.lucide-git-branch, .lucide-lightbulb) {
+  color: #c98128;
+}
+.startIdeas :is(.lucide-flask-conical, .lucide-messages-square) {
+  color: #2ba698;
+}
+@container (max-width:425px) {
+  .contentWidth {
+    width: calc(100% - 24px);
   }
-  .chatGreeting h1 {
-    font-size: clamp(20px, 6.3cqw, 28px);
+  .startIdeas {
+    padding-inline-start: 10px;
   }
-  .chatGreeting {
-    padding: 0 0 15px 4px;
-    height: 24cqw;
-  }
-  .chatGreeting canvas {
-    width: 51%;
-    right: 3px;
-  }
-  .chat .fresh .composer .prompt-input__toolbar {
-    padding-inline: 0;
-  }
-  .chat .fresh .composer .prompt-input__toolbar-end {
-    gap: 2px;
-  }
-  .chat .fresh .composer .prompt-input__textarea.textarea {
-    padding-inline: 18px;
-    margin-top: 16px;
-    min-height: 48px;
-    font-size: 16px;
-  }
-  .chat .fresh .composer .pick,
-  .chat .fresh .composer .ideaTrigger {
-    font-size: 12px;
+  .startIdeas .ideas button {
     padding-inline: 6px;
   }
-  .chat .fresh .composer .connectLabel,
-  .chat .fresh .composer .pickIcon {
+}
+@container (max-width: 370px) {
+  .startHeading {
+    font-size: 18px;
+  }
+  .startIdeas svg {
     display: none;
   }
+  .startIdeas .ideas button {
+    padding-inline: 4px;
+  }
 }
-@media (max-height: 460px) {
-  .chat .conversation.fresh {
-    padding-bottom: 0;
+@media (max-height: 480px) {
+  .fresh .writebox {
+    padding-block: 8px;
   }
-  .chatGreeting {
-    height: 74px;
-    padding-bottom: 15px;
-  }
-  .chatGreeting canvas {
-    max-width: 235px;
+  .ongoing .writebox {
+    padding-block: 4px 8px;
   }
 }
 .fileList {
@@ -970,129 +966,6 @@ small,
 .error {
   color: var(--danger);
 }
-.scroll {
-  overflow-y: auto;
-  flex: 1;
-  padding: 0 clamp(22px, 6cqw, 75px);
-}
-.gallery {
-  margin: 0 auto 60px;
-  max-width: 952px;
-}
-.sectionHeading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 38px 0 17px;
-  gap: 8px;
-}
-.sectionHeading h1 {
-  font: 480 31px/1 var(--serif);
-  letter-spacing: -0.04em;
-}
-.sectionHeading .button {
-  font-size: 12px;
-}
-.sectionHeading svg {
-  width: 15px;
-  height: 15px;
-}
-.intro {
-  font-size: 13px;
-  color: var(--ghost);
-  margin: -7px 0 20px;
-}
-.characters {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 24px 17px;
-}
-.characters article {
-  position: relative;
-  min-width: 0;
-}
-.personCard {
-  width: 100%;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-}
-.personCard > img,
-.personCard > .landscape {
-  width: 100%;
-  aspect-ratio: 2.05;
-  object-fit: cover;
-  border-radius: 16px;
-  display: block;
-  overflow: hidden;
-}
-.personCard:hover .landscape,
-.personCard:hover img {
-  filter: brightness(1.08);
-}
-.personCard strong {
-  font-weight: 560;
-  font-size: 15px;
-  letter-spacing: -0.025em;
-  margin: 11px 0 4px;
-  overflow-wrap: anywhere;
-}
-.personCard span {
-  font-size: 12.5px;
-  line-height: 1.56;
-  color: var(--ghost);
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-.quickEdit {
-  position: absolute;
-  right: 7px;
-  top: 7px;
-}
-.quickEdit .ic {
-  background: #15151a70;
-  color: white;
-}
-.firstStory {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  background: var(--latent-hover);
-  width: 100%;
-  padding: 27px 10px;
-  border-radius: 15px;
-  color: var(--ghost);
-  font-size: 13px;
-}
-.storyRow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  text-align: left;
-  padding: 11px 9px;
-  border-radius: 12px;
-}
-.storyRow:hover,
-.firstStory:hover {
-  background: var(--soft);
-}
-.storyIcon {
-  display: grid;
-  place-items: center;
-  background: var(--soft);
-  width: 36px;
-  height: 40px;
-  border-radius: 9px;
-  color: var(--purple);
-}
-.storyRow b {
-  font-weight: 510;
-}
 .book {
   flex: 1;
   min-width: 0;
@@ -1175,48 +1048,6 @@ small,
 .field:focus {
   box-shadow: 0 0 0 2px var(--accent);
 }
-.choices {
-  display: flex;
-  gap: 9px;
-  align-items: center;
-}
-.choices .avatar {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  overflow: hidden;
-  background: var(--latent-hover);
-}
-.avatar > * {
-  object-fit: cover;
-  height: 100%;
-  width: 100%;
-}
-.avatar .landscape {
-  position: absolute;
-}
-.avatar[aria-pressed="true"] {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.avatar .lucide {
-  color: white;
-  width: 18px;
-  height: 18px;
-  position: relative;
-}
-.upload .lucide {
-  color: var(--ghost);
-}
-.upload input {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  cursor: pointer;
-}
 .searchRow {
   display: flex;
   align-items: center;
@@ -1297,9 +1128,6 @@ small,
   }
 }
 @container (max-width:650px) {
-  .characters {
-    grid-template-columns: repeat(2, 1fr);
-  }
   .left > span.ellipsis {
     display: none;
   }
@@ -1320,13 +1148,6 @@ small,
   .threadRow .threadBtn {
     padding-right: 34px;
   }
-  .pop .choices {
-    gap: 6px;
-  }
-  .choices .avatar {
-    max-width: 12cqw;
-    max-height: 12cqw;
-  }
   .headActions {
     gap: 0;
   }
@@ -1335,9 +1156,6 @@ small,
   }
   .bookbar {
     margin: 0 9px;
-  }
-  .sectionHeading h1 {
-    font-size: 26px;
   }
   .projectButtons {
     flex-wrap: wrap;
@@ -1354,17 +1172,16 @@ small,
 }
 
 .native .brand {
-  height: 78px;
+  height: 68px;
   flex-shrink: 0;
-  padding-top: 26px;
+  padding-top: 22px;
 }
 .native .top {
-  flex-basis: 72px;
-  padding-top: 9px;
+  flex-basis: 54px;
+  padding-top: 6px;
 }
-.projectMenu,
+.startMenu,
 .accessMenu,
-.ideaMenu,
 .model-selector__popover,
 .select__popover {
   background: var(--overlay);
@@ -1372,9 +1189,8 @@ small,
     0 8px 38px #0002,
     0 0 0 1px var(--stroke);
 }
-.dark .projectMenu,
+.dark .startMenu,
 .dark .accessMenu,
-.dark .ideaMenu,
 .dark .model-selector__popover,
 .dark .select__popover {
   background: var(--surface-secondary);

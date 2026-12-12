@@ -1,29 +1,7 @@
 /* Navigation and project context */
-.agent .brand {
-  height: 56px;
-}
-.agent.native .brand {
-  height: 68px;
-  padding-top: 22px;
-}
-.agent .side nav {
-  gap: 2px;
-}
-.agent .navBtn,
-.agent .minor {
-  height: 32px;
-  border-radius: 9px;
-}
-.agent .threadRow {
-  height: 31px;
-  border-radius: 8px;
-}
 .agent .threadRow.parent .threadBtn {
   color: var(--strong);
   font-weight: 560;
-}
-.agent .group {
-  margin: 14px 0 1px;
 }
 .agent .children {
   margin: 1px 0 5px 18px;
@@ -36,14 +14,6 @@
 .agent .children .threadBtn {
   padding-left: 9px;
   font-size: 12.5px;
-}
-.agent .top {
-  flex-basis: 50px;
-  padding-inline: 16px 12px;
-}
-.agent.native .top {
-  flex-basis: 54px;
-  padding-top: 6px;
 }
 .projectTitle {
   gap: 7px;
@@ -71,121 +41,6 @@
 }
 .agent .projectButtons {
   flex-wrap: wrap;
-}
-
-/* Keep the prompt and its shortcuts together, including when the review pane is open. */
-.agent .fresh {
-  justify-content: safe center;
-  overflow: auto;
-}
-.agent .fresh .writebox {
-  padding: 16px 0 clamp(32px, 9vh, 88px);
-}
-.taskHeading {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-bottom: 12px;
-  color: var(--ghost);
-  font-size: clamp(20px, 4cqw, 26px);
-  line-height: 1.25;
-  letter-spacing: -0.038em;
-  font-weight: 495;
-}
-.taskHeading > span {
-  flex: none;
-}
-.taskHeading .taskProject {
-  min-width: 0;
-  height: auto;
-  padding: 3px 6px;
-  border-radius: 9px;
-  gap: 6px;
-  color: var(--strong);
-  font: inherit;
-  font-weight: 600;
-  letter-spacing: inherit;
-}
-.taskProject svg {
-  color: var(--ghost);
-}
-.projectMenu {
-  width: min(270px, calc(100vw - 32px));
-}
-.projectMenu [role="group"] + [role="group"] {
-  border-top: 1px solid var(--stroke);
-  margin-top: 4px;
-  padding-top: 4px;
-}
-.agent .taskIdeas {
-  display: block;
-  margin-top: 8px;
-  padding-inline-start: 6px;
-}
-.taskIdeas .ideas {
-  display: flex;
-  flex-flow: row wrap;
-  justify-content: flex-start;
-  gap: 4px;
-}
-.taskIdeas .ideas button {
-  flex: none;
-  width: auto;
-  min-width: 0;
-  padding: 6px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--ghost);
-  font-size: 12px;
-  line-height: 18px;
-  font-weight: 465;
-}
-.taskIdeas .ideas button > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-.taskIdeas .ideas button:hover {
-  background: var(--latent-hover);
-  color: var(--strong);
-}
-.taskIdeas svg {
-  width: 15px;
-  height: 15px;
-}
-.taskIdeas .lucide-book-open {
-  color: var(--purple);
-}
-.taskIdeas .lucide-git-branch {
-  color: #c98128;
-}
-.taskIdeas .lucide-flask-conical {
-  color: #2ba698;
-}
-.agent .ongoing .writebox {
-  padding-block: 8px 14px;
-}
-.agent .composer {
-  border-radius: 16px;
-}
-.agent .composer .prompt-input__textarea.textarea {
-  padding: 12px 16px 4px;
-  min-height: 40px;
-  margin-bottom: 0;
-  font-size: 14px;
-}
-.agent .composer .prompt-input__toolbar {
-  /* Keep controls below the growing text area without reserving a fixed overlay. */
-  position: static;
-  padding: 0 10px 8px 6px;
-}
-.agent .composer .send {
-  width: 32px;
-  height: 32px;
-}
-.agent .composer .prompt-input__toolbar-end {
-  gap: 6px;
 }
 
 /* A reply stays in one column regardless of the length of the tool output. */
@@ -408,32 +263,7 @@
   .agent .messages {
     gap: 10px;
   }
-  .agent .contentWidth {
-    width: calc(100% - 24px);
-  }
-  .agent .taskIdeas {
-    padding-inline-start: 10px;
-  }
-  .taskIdeas .ideas button {
-    padding-inline: 6px;
-  }
   .agent .composer .accessTrigger {
     padding-inline: 6px;
-  }
-}
-@container (max-width: 370px) {
-  .taskIdeas svg {
-    display: none;
-  }
-  .taskIdeas .ideas button {
-    padding-inline: 4px;
-  }
-}
-@media (max-height: 480px) {
-  .agent .fresh .writebox {
-    padding-block: 8px;
-  }
-  .agent .ongoing .writebox {
-    padding-block: 4px 8px;
   }
 }

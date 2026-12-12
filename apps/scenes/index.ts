@@ -1,3 +1,5 @@
 import "./changes.css"
+import "./library.css"
+export { Portrait } from "./Portrait"
 export { CharacterEditor, blank } from "./CharacterEditor"
-export { Scenes, NewStory, Manuscript } from "./Scenes"
+export { SceneHeading, Scenes, NewStory, Manuscript } from "./Scenes"

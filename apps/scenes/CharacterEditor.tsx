@@ -1,9 +1,9 @@
 import { useState } from "react"
 import { Button, Modal } from "@heroui/react"
-import { Upload, Check } from "lucide-react"
+import { Upload } from "lucide-react"
 import { Dialog, Field, type Editor } from "../../packages/ui/shared"
 import type { Character } from "../../packages/protocol"
-import { Scene } from "../../packages/ui/Artwork"
+import { colors, Portrait } from "./Portrait"
 
 export const blank: Character = {
   kind: "character",
@@ -121,27 +121,27 @@ export function CharacterEditor({
       >
         <Modal.Body className="gap-4">
           <div className="choices">
-            {[0, 1, 2, 3, 4].map((i) => (
+            <Portrait character={c} />
+            {colors.map((color, i) => (
               <button
                 key={i}
                 type="button"
-                className="avatar"
-                aria-label={"Landscape " + (i + 1)}
+                className="portraitChoice"
+                data-color={color}
+                aria-label={color + " initials"}
                 aria-pressed={c.color === i && !c.portrait}
                 onClick={() => edit({ portrait: "", color: i })}
-              >
-                <Scene index={i} />
-                {c.color === i && !c.portrait && <Check />}
-              </button>
+              />
             ))}
-            <label className="avatar upload" title="Upload portrait">
-              {c.portrait ? <img src={c.portrait} /> : <Upload size={17} />}
+            <label className="upload" title="Upload portrait">
+              <Upload size={15} /> <span>{c.portrait ? "Replace portrait" : "Upload portrait"}</span>
               <input
                 aria-label="Upload portrait"
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
                 onChange={(e) => {
                   const file = e.target.files?.[0]
+                  e.target.value = ""
                   if (file) void upload(file)
                 }}
               />

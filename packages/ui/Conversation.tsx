@@ -1,6 +1,6 @@
 import type { Writing } from "../protocol/manuscript"
 import { useRef, useState, useEffect, lazy, Suspense, type ReactNode } from "react"
-import { Button, Description, Dropdown, Label, Tooltip } from "@heroui/react"
+import { Button, Tooltip } from "@heroui/react"
 import { ChatConversation } from "@heroui-pro/react/chat-conversation"
 import { ChatMessage } from "@heroui-pro/react/chat-message"
 import { ChatMessageActions } from "@heroui-pro/react/chat-message-actions"
@@ -10,7 +10,6 @@ import { PromptInput } from "@heroui-pro/react/prompt-input"
 import {
   ArrowUp,
   Square,
-  PenLine,
   MessagesSquare,
   Lightbulb,
   Paperclip,
@@ -30,7 +29,6 @@ import {
   Cpu,
   Check,
   Copy,
-  UserRound,
 } from "lucide-react"
 import {
   type Services,
@@ -48,7 +46,7 @@ import {
 import { AccessMenu, PermissionCard } from "../../apps/agent/Access"
 import { preference, agent, IconButton, shortModel } from "./shared"
 import { PromptSuggestion } from "@heroui-pro/react/prompt-suggestion"
-import { ChatGreeting } from "../../apps/chat/ChatGreeting"
+import { chatIdeas } from "../../apps/chat/ideas"
 import { LatentMark } from "./Artwork"
 const Markdown = lazy(() => import("./Markdown"))
 
@@ -97,7 +95,7 @@ export function Models({
         <span className="ellipsis">
           Connect<span className="connectLabel"> a model</span>
         </span>
-        <ChevronDown size={14} />
+        <ChevronRight size={14} />
       </Button>
     )
   return (
@@ -260,7 +258,7 @@ export function Bubble({
 export interface ConversationProps {
   thread?: Thread
   project?: Project
-  taskHeading?: ReactNode
+  heading?: ReactNode
   character?: Character
   startProject: (create: boolean) => void
   settings: () => void
@@ -271,7 +269,6 @@ export interface ConversationProps {
   send: (text: string, fork?: number, writing?: Writing, access?: Access) => Promise<void>
   decide: (id: string, allow: boolean) => Promise<void>
   stop: () => void
-  cast: () => void
   notify: (s: string) => void
 }
 const taskIdeas = [
@@ -292,48 +289,19 @@ const codeIdeas = [
   { title: "Review code", icon: GitBranch, text: "Review this code for bugs and edge cases." },
   { title: "Write tests", icon: FlaskConical, text: "Write tests for this code, including edge cases." },
 ]
-const ideas = [
+const sceneIdeas = [
   {
-    title: "Write",
-    icon: PenLine,
-    text: "Write the opening of a mystery about a letter delivered twenty years late.",
+    title: "Set the scene",
+    icon: BookOpen,
+    text: "It's nearly midnight when I arrive. The first thing I notice is ",
   },
+  { title: "Dialogue", icon: MessagesSquare, text: "“There's something I should have told you earlier.”" },
   {
-    title: "Brainstorm",
+    title: "Add a twist",
     icon: Lightbulb,
-    text: "Give me five unexpected ideas for a short story set entirely on a train.",
-  },
-  {
-    title: "Explain",
-    icon: MessagesSquare,
-    text: "Explain a difficult concept using an everyday analogy. Start with ",
+    text: "Three knocks interrupt us. Someone on the other side of the door calls my name.",
   },
 ]
-function PromptIdeas({ onPick }: { onPick: (text: string) => void }) {
-  return (
-    <Dropdown>
-      <Button size="sm" variant="ghost" className="ideaTrigger" aria-label="Prompt ideas">
-        <Lightbulb size={16} /> Ideas
-      </Button>
-      <Dropdown.Popover placement="bottom start" className="ideaMenu">
-        <Dropdown.Menu aria-label="Prompt ideas">
-          {ideas.map(({ icon: Icon, title, text }) => (
-            <Dropdown.Item key={title} id={title} textValue={title} onAction={() => onPick(text)}>
-              <Icon className="size-4 shrink-0 text-muted" />
-              <div className="flex flex-col gap-0.5">
-                <Label>{title}</Label>
-                <Description>
-                  {text.trimEnd()}
-                  {text.endsWith(" ") ? "…" : ""}
-                </Description>
-              </div>
-            </Dropdown.Item>
-          ))}
-        </Dropdown.Menu>
-      </Dropdown.Popover>
-    </Dropdown>
-  )
-}
 
 export function Conversation(props: ConversationProps) {
   const { thread, project, character, choice } = props
@@ -362,8 +330,10 @@ export function Conversation(props: ConversationProps) {
     : choice.engine === "flint"
       ? props.services.flint.includes(choice.model)
       : props.services.router && !!choice.model
-  const empty = !thread && !character
-  const newChat = empty && !agent
+  const empty = !thread
+  const newChat = empty && !agent && !character
+  const modelInHeading = newChat && ready
+  const suggestions = character ? sceneIdeas : agent ? (cli ? taskIdeas : codeIdeas) : chatIdeas
   function set(text: string) {
     update(text)
     localStorage.setItem(cache, text)
@@ -421,8 +391,6 @@ export function Conversation(props: ConversationProps) {
     attach({ name: f.name, text })
     focus(true)
   }
-  const list: Line[] =
-    thread?.messages || (character?.greeting ? [{ role: "assistant", text: character.greeting }] : [])
   return (
     <section className={"conversation " + (empty ? "fresh" : "ongoing")} ref={root}>
       {empty && agent && !project && (
@@ -444,23 +412,19 @@ export function Conversation(props: ConversationProps) {
           </div>
         </div>
       )}
-      {!empty && (
+      {thread && (
         <ChatConversation aria-label="Messages" className="transcript">
           <ChatConversation.Content className="contentWidth messages">
-            {character && (
-              <button className="personaLabel" onClick={props.cast}>
-                <UserRound size={14} />
-                {character.title}
-              </button>
-            )}
-            {list.map((line, i) => (
+            {thread.messages.map((line, i) => (
               <Bubble
                 key={i}
                 line={line}
-                paused={!!thread?.approval}
+                paused={!!thread.approval}
                 notify={props.notify}
-                branch={thread && !busy ? () => edit(i) : undefined}
-                retry={!busy && i > 0 && list[i - 1].role === "user" ? () => edit(i - 1) : undefined}
+                branch={!busy ? () => edit(i) : undefined}
+                retry={
+                  !busy && i > 0 && thread.messages[i - 1].role === "user" ? () => edit(i - 1) : undefined
+                }
               />
             ))}
           </ChatConversation.Content>
@@ -469,8 +433,24 @@ export function Conversation(props: ConversationProps) {
       )}
       {(!agent || project) && (
         <div className="contentWidth writebox">
-          {newChat && <ChatGreeting />}
-          {props.taskHeading}
+          {newChat && (
+            <h1 className="startHeading">
+              {modelInHeading ? (
+                <>
+                  <span>New chat with</span>
+                  <Models {...props} />
+                </>
+              ) : (
+                <strong>New chat</strong>
+              )}
+            </h1>
+          )}
+          {props.heading}
+          {empty && character?.greeting && (
+            <div className="openingLine">
+              <Bubble line={{ role: "assistant", text: character.greeting }} notify={props.notify} />
+            </div>
+          )}
           {busy && thread?.approval && (
             <PermissionCard key={thread.approval.id} request={thread.approval} decide={props.decide} />
           )}
@@ -541,14 +521,26 @@ export function Conversation(props: ConversationProps) {
               </PromptInput.Content>
               <PromptInput.Toolbar>
                 <PromptInput.ToolbarStart>
-                  <PromptInput.Action
-                    variant="ghost"
-                    aria-label="Attach text or code"
-                    tooltip="Attach text or code"
-                    onPress={() => upload.current?.click()}
-                  >
-                    <Paperclip size={17} />
-                  </PromptInput.Action>
+                  {modelInHeading ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="attachFile"
+                      aria-label="Attach text or code"
+                      onPress={() => upload.current?.click()}
+                    >
+                      <Paperclip size={17} /> Attach file
+                    </Button>
+                  ) : (
+                    <PromptInput.Action
+                      variant="ghost"
+                      aria-label="Attach text or code"
+                      tooltip="Attach text or code"
+                      onPress={() => upload.current?.click()}
+                    >
+                      <Paperclip size={17} />
+                    </PromptInput.Action>
+                  )}
                   <input
                     type="file"
                     ref={upload}
@@ -558,19 +550,9 @@ export function Conversation(props: ConversationProps) {
                       e.target.value = ""
                     }}
                   />
-                  {newChat ? (
-                    <PromptIdeas
-                      onPick={(text) => {
-                        set(brief.trim() ? brief + "\n\n" + text : text)
-                        focus(true)
-                      }}
-                    />
-                  ) : (
-                    <Models {...props} />
-                  )}
+                  {!modelInHeading && <Models {...props} />}
                 </PromptInput.ToolbarStart>
                 <PromptInput.ToolbarEnd>
-                  {newChat && <Models {...props} />}
                   {cli && <AccessMenu value={access} change={changeAccess} busy={busy || sending} />}
                   <Tooltip delay={450}>
                     <PromptInput.Send
@@ -586,10 +568,10 @@ export function Conversation(props: ConversationProps) {
               </PromptInput.Toolbar>
             </PromptInput.Shell>
           </PromptInput>
-          {empty && project && (
-            <PromptSuggestion className="taskIdeas">
+          {empty && (!agent || project) && (
+            <PromptSuggestion className="startIdeas">
               <PromptSuggestion.Items className="ideas">
-                {(cli ? taskIdeas : codeIdeas).map(({ icon: Icon, title, text }) => (
+                {suggestions.map(({ icon: Icon, title, text }) => (
                   <PromptSuggestion.Item
                     key={title}
                     aria-label={title}

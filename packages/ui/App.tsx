@@ -17,7 +17,6 @@ import {
   RefreshCw,
   FileDiff,
   Globe,
-  UserRound,
   Ellipsis,
 } from "lucide-react"
 import { LatentMark } from "./Artwork"
@@ -300,11 +299,15 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
     },
     stop,
     startProject,
-    taskHeading: agent && project && !thread && (
-      <TaskHeading current={project} projects={projects} pick={pick} start={startProject} />
-    ),
+    heading:
+      !thread &&
+      (scenes && character ? (
+        <scenes.SceneHeading current={character} characters={characters} talk={talk} edit={edit} />
+      ) : (
+        agent &&
+        project && <TaskHeading current={project} projects={projects} pick={pick} start={startProject} />
+      )),
     notify: notice,
-    cast: () => edit(character),
     settings: openPreferences,
   }
   const libraryProps = { characters, stories, save, remove, open: library, edit, talk, notify: notice }
@@ -483,7 +486,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
                   </div>
                   {characters.slice(0, 5).map((c) => (
                     <button key={c.id} className="navBtn compact" onClick={() => talk(c)}>
-                      <UserRound />
+                      <scenes.Portrait character={c} />
                       <span className="ellipsis">{c.title}</span>
                     </button>
                   ))}
@@ -557,7 +560,13 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
                 <ChevronDown size={14} />
               </button>
             ) : (
-              <span className="ellipsis">{!agent && title}</span>
+              !agent &&
+              (!character || thread) && (
+                <>
+                  {scenes && character && <scenes.Portrait character={character} />}
+                  <span className="ellipsis">{title}</span>
+                </>
+              )
             )}
           </div>
           <div className="headActions">
@@ -612,7 +621,12 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
                   chat={chat}
                 />
               ) : (
-                <scenes.Scenes {...libraryProps} create={() => modal("story")} />
+                <scenes.Scenes
+                  {...libraryProps}
+                  threads={recents}
+                  visit={visit}
+                  create={() => modal("story")}
+                />
               )
             ) : (
               <Conversation key={threadId || characterId || projectId || "new"} {...chat} />
