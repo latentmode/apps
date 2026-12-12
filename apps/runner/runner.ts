@@ -11,6 +11,11 @@ import {
   isCLI,
   names,
   maxBudget,
+  imageLimit,
+  maxImages,
+  maxFiles,
+  textLimit,
+  modelKey,
   minBudget,
   workingLimit,
   type Item,
@@ -26,7 +31,7 @@ import { Library, started } from "./db"
 import { BrowserChannel } from "./browser"
 import { ProjectCommands } from "./project-command"
 import { project, checkedPath, changes, hasGit } from "./projects"
-import { run, keySlot, services, localModels, localSummary, modelWindows } from "./providers"
+import { run, keySlot, services, localModels, localSummary, modelWindows, textOnly } from "./providers"
 import { compactHistory, type Summary } from "./context"
 
 function clean(v: unknown, limit: number, required = false) {
@@ -315,7 +320,34 @@ export class Runner {
     const tools = app === "agent" && (choice.engine !== "openrouter" || b.shareProject === true)
     if (tools ? !access || !accessModes.includes(access) : access !== undefined)
       throw Error("Choose an access mode in Latent Agent. Reload older windows first.")
-    const prompt = clean(b.prompt, 140000, true).trim()
+    const images = new Map<string, string>()
+    if (b.images !== undefined) {
+      if (!Array.isArray(b.images) || b.images.length > maxImages) throw Error("Attach up to four images.")
+      for (const data of b.images) {
+        if (
+          typeof data !== "string" ||
+          data.length > imageLimit ||
+          !/^data:image\/(?:png;base64,iVBORw0KGgo|jpeg;base64,\/9j\/)[A-Za-z0-9+/]+={0,2}$/.test(data)
+        )
+          throw Error("Invalid or oversized image. Try a smaller screenshot.")
+        images.set(uid(), data)
+      }
+      if (images.size && choice.engine === "flint" && textOnly(choice.model))
+        throw Error("This Flint model only supports text. Load a vision model or remove the images.")
+    }
+    if (b.files !== undefined && (!Array.isArray(b.files) || b.files.length > maxFiles))
+      throw Error("Attach up to eight files.")
+    const files = b.files?.map((file) => ({
+      name: clean(file.name, 255, true).replace(/[\r\n]/g, " "),
+      text: clean(file.text, textLimit, true),
+    }))
+    const length = files?.reduce((sum, file) => sum + file.text.length, 0) ?? 0
+    if (length > textLimit) throw Error("Attach up to 120,000 characters of text.")
+    const prompt =
+      clean(b.prompt, 140000 - length, !images.size && !files?.length).trim() ||
+      (files?.length
+        ? "Review the attached files."
+        : "Describe the attached image" + (images.size === 1 ? "." : "s."))
     const prev = b.thread ? this.read(b.thread) : undefined
     if (
       prev &&
@@ -357,7 +389,15 @@ export class Runner {
       text: "",
       status: "running",
     }
-    messages.push({ role: "user", text: prompt }, line)
+    messages.push(
+      {
+        role: "user",
+        text: prompt,
+        files,
+        ...(images.size ? { images: [...images.keys()], imageModel: modelKey(choice) } : {}),
+      },
+      line,
+    )
     const thread: Thread = {
       id: same ? prev.id : uid(),
       updated: 0,
@@ -372,7 +412,23 @@ export class Runner {
       character: character?.id,
     }
     const controller = new AbortController()
-    this.db.put(thread)
+    this.db.startTurn(thread, images)
+    // A provider/model change must never silently transfer previous screenshots.
+    if (!isCLI(choice.engine) && !(choice.engine === "flint" && textOnly(choice.model))) {
+      for (
+        let i = messages.length - 3;
+        i >= (thread.checkpoint?.through ?? 0) && images.size < maxImages;
+        i--
+      ) {
+        const prior = messages[i]
+        if (prior.imageModel !== modelKey(choice) || !prior.images) continue
+        if (images.size + prior.images.length > maxImages) break
+        for (const id of prior.images) {
+          const data = this.db.image(id)
+          if (data) images.set(id, data)
+        }
+      }
+    }
     this.active.set(thread.id, controller)
     // Serve in-flight Agent progress from memory. Keep durable checkpoints during long turns
     // and always persist before permission decisions and at the end of a turn.
@@ -396,6 +452,7 @@ export class Runner {
     void this.generate(
       {
         thread,
+        images: images.size ? images : undefined,
         commands:
           tools && !isCLI(choice.engine) ? this.commands.session(thread.id, controller.signal) : undefined,
         contextLimit: workingLimit(choice, {

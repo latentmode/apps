@@ -34,7 +34,11 @@ The screenshots below use sample data.
 
 ## Latent Chat
 
-Start typing when the window opens, or choose **Write**, **Brainstorm**, or **Explain** below the composer to insert an editable prompt. Use the model name in the heading to switch models before sending. You can attach a text or code file or branch from an earlier message. Replies render Markdown as they stream. Copy a single code block or the full Markdown source.
+Start typing when the window opens, or choose **Write**, **Brainstorm**, or **Explain** below the composer to insert an editable prompt. Use the model name in the heading to switch models before sending. You can branch from an earlier message. Replies render Markdown as they stream. Copy a single code block or the full Markdown source.
+
+**Attachments** work in Chat, Agent and Scenes character conversations. Paste a screenshot with **⌘V**, drop files anywhere in the conversation, or choose multiple files with the paperclip. Preview or remove them before sending. Each message accepts up to four images and eight documents totaling 120,000 text characters. Text, code, Markdown, JSON, CSV, selectable PDF text and DOCX body text are supported. For scanned pages, attach screenshots. Images are resized locally to at most 2,048 pixels on the longest edge and need a vision-capable model.
+
+Sent images are kept in the local library. Flint and OpenRouter can use up to four recent images from the same model in follow-up requests. Switching models keeps the earlier thumbnails visible without automatically forwarding them. CLI agents receive the current turn’s images. Extracted document text is part of conversation history, including when you switch models.
 
 ![Latent Chat with recent conversations and a focused message composer](docs/images/chat.png)
 

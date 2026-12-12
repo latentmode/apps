@@ -386,6 +386,17 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
       content?.reload()
     }
   }
+  @objc private func pasteIntoApp(_ sender: NSMenuItem) {
+    func standardPaste() { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: sender) }
+    guard NSApp.keyWindow === window, let content, trusted(content.url),
+      let focus = window.firstResponder as? NSView,
+      focus === content || focus.isDescendant(of: content),
+      let png = ImagePaste.png(from: .general), png.count <= 32 * 1024 * 1024
+    else { return standardPaste() }
+    ImagePaste.insert(png, into: content) { [weak window] in
+      if NSApp.keyWindow === window && window?.firstResponder === focus { standardPaste() }
+    }
+  }
   private func makeMenu() {
     let bar = NSMenu()
     func menu(_ title: String) -> NSMenu {
@@ -425,7 +436,11 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
       ("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"),
       ("Copy", "copy:", "c"), ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a"),
     ] {
-      edit.addItem(withTitle: title, action: Selector(action), keyEquivalent: key)
+      if key == "v" {
+        edit.addItem(withTitle: title, action: #selector(pasteIntoApp(_:)), keyEquivalent: key).target = self
+      } else {
+        edit.addItem(withTitle: title, action: Selector(action), keyEquivalent: key)
+      }
     }
     let view = menu("View")
     shortcut(view, "Search", "k")

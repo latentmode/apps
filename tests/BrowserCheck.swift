@@ -47,6 +47,33 @@ struct BrowserCheck {
             precondition(traits?.writingToolsBehavior == NSWritingToolsBehavior.none)
           }
         }
+        // A private pasteboard keeps the user's clipboard untouched.
+        let board = NSPasteboard.withUniqueName()
+        let fixture = NSImage(size: NSSize(width: 16,height: 16), flipped: false) { rect in
+          NSColor.blue.setFill()
+          rect.fill()
+          return true
+        }
+        board.setData(fixture.tiffRepresentation!,forType:.tiff)
+        let png = ImagePaste.png(from: board)!
+        precondition(png.starts(with:[137,80,78,71]))
+        board.setString("ordinary text",forType:.string)
+        precondition(ImagePaste.png(from:board) == nil)
+        board.releaseGlobally()
+        _ = try await main.evaluateJavaScript("""
+          document.body.className = 'composer';
+          window.addEventListener('latent-image-paste', event => {
+            event.preventDefault();
+            window.imageReceived = event.detail.startsWith('iVBORw0KGgo');
+          });
+          """)
+        ImagePaste.insert(png, into:main) { fatalError("Unexpected fallback to text paste") }
+        for _ in 0..<50 {
+          if try await main.evaluateJavaScript("window.imageReceived") as? Bool == true {break}
+          try await Task.sleep(for: .milliseconds(20))
+        }
+        let received = try await main.evaluateJavaScript("window.imageReceived")
+        precondition(received as? Bool == true)
         let group = BrowserTabs()
         group.changed = { [weak group] in group?.visible?.updateTabs() }
         let pane = group.add()!

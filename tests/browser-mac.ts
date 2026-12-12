@@ -7,6 +7,7 @@ const compile = Bun.spawnSync(
     "-swift-version",
     "5",
     "native/WebViewConfiguration.swift",
+    "native/ImagePaste.swift",
     "native/Browser.swift",
     "native/BrowserTabs.swift",
     "native/AgentBrowser.swift",

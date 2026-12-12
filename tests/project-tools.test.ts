@@ -1073,3 +1073,50 @@ test("denied background commands never spawn and project removal releases live p
     db.close()
   }
 })
+
+test("vision messages carry structured images, survive branching, and omit raw bytes from snapshots", async () => {
+  const url =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+  const sent: RequestBody[] = []
+  await withFlint(
+    (body) => {
+      sent.push(body)
+      return streamReply({ content: "Seen." })
+    },
+    async (r) => {
+      const project = r.addProject(root).id
+      const params = {
+        app: "agent" as const,
+        project,
+        choice: { engine: "flint" as const, model: "fixture" },
+        access: "ask" as const,
+        prompt: "Review",
+      }
+      await expect(r.begin({ ...params, images: ["data:image/svg+xml;base64,abcd"] })).rejects.toThrow(
+        "image",
+      )
+      await expect(r.begin({ ...params, images: Array(5).fill(url) })).rejects.toThrow("four")
+      const t = await r.begin({
+        ...params,
+        images: [url],
+        files: [{ name: "lib.txt", text: "attached source" }],
+      })
+      while (r.active.has(t.id)) await Bun.sleep(10)
+      const id = t.messages[0].images![0]
+      expect(JSON.stringify(r.items("agent"))).not.toContain("base64")
+      expect(r.db.image(id)).toBe(url)
+      expect(sent[0].messages.at(-1)?.content as unknown).toEqual([
+        { type: "text", text: expect.stringContaining("attached source") },
+        { type: "image_url", image_url: { url } },
+      ])
+      await ask(r, "Look again", project, t.id)
+      expect(JSON.stringify(sent[1])).toContain(url)
+      const branch = await r.begin({ ...params, thread: t.id, fork: 2 })
+      while (r.active.has(branch.id)) await Bun.sleep(10)
+      r.remove(t.id)
+      expect(r.db.image(id)).toBe(url)
+      r.remove(branch.id)
+      expect(r.db.image(id)).toBeUndefined()
+    },
+  )
+})

@@ -25,7 +25,7 @@ export function serve(runner: Runner, token: string, dist: string, port: number)
     hostname: HOST,
     port,
     development: false,
-    maxRequestBodySize: 5_000_000,
+    maxRequestBodySize: 9_000_000,
     async fetch(req, server) {
       const expected = HOST + ":" + server.port
       const origin = req.headers.get("origin")
@@ -90,6 +90,8 @@ export function serve(runner: Runner, token: string, dist: string, port: number)
             return json({ ...(await setKey(data.key)), budgets: runner.db.budgets() })
           case "/api/send":
             return json(await runner.begin(data))
+          case "/api/image":
+            return json(runner.db.image(data.id) ?? null)
           case "/api/poll":
             return json(runner.poll(data))
           case "/api/browser-result":

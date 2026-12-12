@@ -391,8 +391,12 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
     writing?: Writing,
     access?: Access,
     shareProject?: boolean,
+    images?: string[],
+    files?: Send["files"],
   ) {
     const data: Send = {
+      images,
+      files,
       browser,
       app: surface,
       writing,

@@ -94,7 +94,13 @@ export type BrowserCommand = {
   offset?: string
 }
 export type ToolStep = { id: string; label: string; kind: ToolDetail["kind"]; processId?: string }
+export type TextAttachment = { name: string; text: string }
+export const maxFiles = 8
+export const textLimit = 120000
 export type Line = {
+  files?: TextAttachment[]
+  images?: string[]
+  imageModel?: string
   turn?: string
   fallback?: { requested: string; used: string }
   writing?: Writing
@@ -169,6 +175,8 @@ export function mergeReply(t: Thread, result: ReplyUpdate | Thread): Thread {
 
 export type Item = Project | Thread | Story | Character
 export type Send = {
+  files?: TextAttachment[]
+  images?: string[]
   browser?: string
   writing?: Writing
   thread?: string
@@ -185,6 +193,9 @@ export type Send = {
 }
 export type Snapshot = { items: Item[]; services: Services }
 export const uid = () => crypto.randomUUID()
+export const maxImages = 4
+export const imageLimit = 1_900_000
+export const imageTokens = 1600
 export const isCLI = (e: Engine) => e === "codex" || e === "claude" || e === "agy"
 export function words(text: string) {
   return text.match(/\S+/g)?.length ?? 0

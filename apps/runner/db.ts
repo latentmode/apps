@@ -29,6 +29,7 @@ export class Library {
       words INTEGER NOT NULL, snapshot BLOB NOT NULL, PRIMARY KEY(story,version)
     )`)
     this.db.exec("CREATE TABLE IF NOT EXISTS model_budgets (model TEXT PRIMARY KEY, tokens INTEGER NOT NULL)")
+    this.db.exec("CREATE TABLE IF NOT EXISTS images (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
     for (const item of this.all()) {
       if (
         item.kind === "story" &&
@@ -125,10 +126,28 @@ export class Library {
     } else write()
     return item
   }
+  image(id: string) {
+    return this.db.query<{ data: string }, [string]>("SELECT data FROM images WHERE id=?").get(id)?.data
+  }
+  // Store image bytes once, outside the thread rewritten at every streaming checkpoint.
+  startTurn(thread: Thread, images: Map<string, string>) {
+    this.db.transaction(() => {
+      for (const [id, data] of images) this.db.run("INSERT INTO images VALUES (?,?)", [id, data])
+      this.put(thread)
+    })()
+  }
   remove(id: string) {
     this.db.transaction(() => {
+      const item = this.get(id)
       this.db.run("DELETE FROM story_versions WHERE story=?", [id])
       this.db.run("DELETE FROM records WHERE id=?", [id])
+      if (item?.kind === "thread" && item.messages.some((line) => line.images?.length)) {
+        // Branches can still refer to earlier messages in the deleted chat.
+        this.db.run(`DELETE FROM images WHERE id NOT IN (
+          SELECT image.value FROM records, json_each(records.value, '$.messages') AS msg,
+          json_each(msg.value, '$.images') AS image WHERE image.type='text'
+        )`)
+      }
     })()
   }
   close() {

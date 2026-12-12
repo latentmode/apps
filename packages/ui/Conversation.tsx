@@ -39,6 +39,10 @@ import {
   type Character,
   type Access,
   accessModes,
+  maxImages,
+  maxFiles,
+  textLimit,
+  type TextAttachment,
   type Line,
   names,
   isCLI,
@@ -46,6 +50,8 @@ import {
 import { AccessMenu, PermissionCard, StepDetails } from "../../apps/agent/Access"
 import { ContextButton, ContextDialog } from "../../apps/agent/Context"
 import { Processes } from "../../apps/agent/Processes"
+import { readDocument } from "./Documents"
+import { Picture, SentImage, prepareImage, loadImage, pastedFiles } from "./Images"
 import { api, preference, agent, IconButton, shortModel } from "./shared"
 import { PromptSuggestion } from "@heroui-pro/react/prompt-suggestion"
 import { chatIdeas } from "../../apps/chat/ideas"
@@ -174,6 +180,22 @@ export function Bubble({
     return (
       <ChatMessage.User className="user">
         <ChatMessage.Bubble className="balloon">
+          {line.files?.map((file, i) => (
+            <details className="sentFile" key={i}>
+              <summary>
+                <FileText size={14} />
+                {file.name}
+              </summary>
+              <pre>{file.text}</pre>
+            </details>
+          ))}
+          {!!line.images?.length && (
+            <div className="pictures">
+              {line.images.map((id, index) => (
+                <SentImage key={id} id={id} index={index} />
+              ))}
+            </div>
+          )}
           <ChatMessage.Content className="preserve">{line.text}</ChatMessage.Content>
         </ChatMessage.Bubble>
         {branch && (
@@ -312,6 +334,8 @@ export interface ConversationProps {
     writing?: Writing,
     access?: Access,
     shareProject?: boolean,
+    images?: string[],
+    files?: TextAttachment[],
   ) => Promise<void>
   decide: (id: string, allow: boolean) => Promise<void>
   stop: () => void
@@ -360,7 +384,12 @@ export function Conversation(props: ConversationProps) {
   const { thread, project, character, choice } = props
   const cache = "draft." + (thread?.id || character?.id || project?.id || (agent ? "agent" : "chat"))
   const [brief, update] = useState(() => localStorage.getItem(cache) || "")
-  const [attachment, attach] = useState<{ name: string; text: string }>()
+  const [images, setImages] = useState<string[]>([])
+  const [preparing, prepare] = useState(false)
+  const [files, setFiles] = useState<TextAttachment[]>([])
+  const [dropping, setDropping] = useState(false)
+  const hasAttachments = images.length > 0 || files.length > 0
+  const attachmentsOnly = hasAttachments && !brief.trim()
   const accessKey = "agent.access." + project?.id
   const [access, setAccess] = useState<Access>(() => {
     const saved = preference<Access>(accessKey, "full")
@@ -417,7 +446,18 @@ export function Conversation(props: ConversationProps) {
   useEffect(() => {
     focus()
   }, [])
-  function edit(i: number) {
+  async function edit(i: number) {
+    if (preparing) return
+    const ids = thread!.messages[i].images ?? []
+    prepare(true)
+    try {
+      setImages(await Promise.all(ids.map(loadImage)))
+    } catch {
+      return fail("Could not reload this image. Please paste it again.")
+    } finally {
+      prepare(false)
+    }
+    setFiles(thread!.messages[i].files ?? [])
     set(thread!.messages[i].text)
     branch(i)
     focus(true)
@@ -425,7 +465,8 @@ export function Conversation(props: ConversationProps) {
   async function compact(command = false) {
     if (!thread || !project) return fail("Open a conversation to compact it.")
     if (sending || busy || compacting) return
-    if (command && (attachment || fork != null)) return fail("Use /compact without a file or a branch.")
+    if (command && (hasAttachments || fork != null))
+      return fail("Use /compact without an attachment or a branch.")
     if ((thread.checkpoint?.through ?? 0) >= thread.messages.length) {
       openContext(true)
       if (command) set("")
@@ -449,7 +490,7 @@ export function Conversation(props: ConversationProps) {
     }
   }
   async function submit() {
-    if (sending || busy || compacting || !brief.trim()) return
+    if (sending || busy || compacting || preparing || (!brief.trim() && !hasAttachments)) return
     if (agent && brief.trim() === "/compact") return compact(true)
     if (agent && !project) {
       props.openFolder()
@@ -463,15 +504,18 @@ export function Conversation(props: ConversationProps) {
     fail("")
     try {
       await props.send(
-        brief.trim() + (attachment ? "\n\nFile: " + attachment.name + "\n" + attachment.text : ""),
+        brief.trim(),
         fork,
         undefined,
         hasTools ? access : undefined,
         hosted && share ? true : undefined,
+        images.length ? images : undefined,
+        files.length ? files : undefined,
       )
       setShare(false)
+      setImages([])
       set("")
-      attach(undefined)
+      setFiles([])
       branch(undefined)
       focus()
     } catch (e) {
@@ -480,18 +524,76 @@ export function Conversation(props: ConversationProps) {
       wait(false)
     }
   }
-  async function addFile(f?: File) {
-    if (!f) return
-    if (f.size > 92000) return fail("Choose a text file under 92 KB.")
-    const text = await f.text()
-    if (/[\u0000\uFFFD]/.test(text)) return fail("Only plain text and code can be attached.")
-    attach({ name: f.name, text })
-    focus(true)
+  useEffect(() => {
+    const composer = root.current
+    function paste(event: Event) {
+      if (!(event instanceof CustomEvent) || typeof event.detail !== "string") return
+      event.preventDefault()
+      const bytes = Uint8Array.from(atob(event.detail), (c) => c.charCodeAt(0))
+      void addFiles([new File([bytes], "Screenshot.png", { type: "image/png" })])
+    }
+    composer?.addEventListener("latent-image-paste", paste)
+    return () => composer?.removeEventListener("latent-image-paste", paste)
+  }, [preparing, sending, files, images, project])
+  async function addFiles(input: File[]) {
+    if (!input.length || sending) return
+    if (preparing) return fail("Wait for the current attachments to finish loading.")
+    if (agent && !project) return props.notify("Open a project folder before adding attachments.")
+    prepare(true)
+    fail("")
+    const nextImages: string[] = []
+    const nextFiles: TextAttachment[] = []
+    const errors: string[] = []
+    let used = files.reduce((sum, file) => sum + file.text.length, 0)
+    try {
+      for (const f of input) {
+        try {
+          if (f.type.startsWith("image/") && f.type !== "image/svg+xml") {
+            if (images.length + nextImages.length >= maxImages) throw Error("Up to four images per message.")
+            nextImages.push(await prepareImage(f))
+          } else {
+            if (files.length + nextFiles.length >= maxFiles) throw Error("Up to eight documents per message.")
+            const doc = await readDocument(f)
+            if (used + doc.text.length > textLimit) throw Error("Combined text exceeds 120,000 characters.")
+            used += doc.text.length
+            nextFiles.push(doc)
+          }
+        } catch (e) {
+          errors.push(f.name + ": " + (e as Error).message.slice(0, 140))
+        }
+      }
+      setImages((old) => [...old, ...nextImages])
+      setFiles((old) => [...old, ...nextFiles])
+      if (errors.length)
+        fail(
+          errors.slice(0, 3).join(" ") + (errors.length > 3 ? " And " + (errors.length - 3) + " more." : ""),
+        )
+      focus()
+    } finally {
+      prepare(false)
+    }
   }
   return (
     <section
       className={"conversation " + (empty ? "fresh" : "ongoing")}
-      data-has-draft={!!(brief || attachment || sending) || undefined}
+      data-has-draft={!!(brief || hasAttachments || preparing || sending) || undefined}
+      data-dropping={dropping || undefined}
+      onDragOverCapture={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = "copy"
+        setDropping(true)
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
+      }}
+      onDropCapture={(e) => {
+        setDropping(false)
+        if (!e.dataTransfer.types.includes("Files")) return
+        e.preventDefault()
+        e.stopPropagation()
+        void addFiles(Array.from(e.dataTransfer.files))
+      }}
       ref={root}
     >
       {empty && agent && !project && (
@@ -602,19 +704,54 @@ export function Conversation(props: ConversationProps) {
           >
             <PromptInput.Shell className="composer">
               <PromptInput.Content
+                onPasteCapture={(e) => {
+                  const pasted = pastedFiles(e.clipboardData)
+                  if (!pasted.length) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  void addFiles(pasted)
+                }}
                 onKeyDownCapture={(e) => {
                   if (e.nativeEvent.isComposing && e.key === "Enter") e.stopPropagation()
+                  else if (
+                    attachmentsOnly &&
+                    e.key === "Enter" &&
+                    !e.shiftKey &&
+                    e.target instanceof HTMLTextAreaElement
+                  ) {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    void submit()
+                  }
                 }}
               >
-                {attachment && (
+                {(hasAttachments || preparing) && (
                   <PromptInput.Attachments className="fileList">
-                    <div className="filePill">
-                      <FileText size={15} />
-                      <span className="ellipsis">{attachment.name}</span>
-                      <IconButton label="Remove file" onPress={() => attach(undefined)}>
-                        <X />
-                      </IconButton>
-                    </div>
+                    {images.map((src, index) => (
+                      <Picture
+                        key={index}
+                        src={src}
+                        index={index}
+                        remove={() => setImages((old) => old.filter((_, i) => i !== index))}
+                      />
+                    ))}
+                    {preparing && (
+                      <span className="sub" role="status">
+                        Preparing attachments…
+                      </span>
+                    )}
+                    {files.map((attachment, i) => (
+                      <div key={i} className="filePill">
+                        <FileText size={15} />
+                        <span className="ellipsis">{attachment.name}</span>
+                        <IconButton
+                          label={files.length === 1 ? "Remove file" : "Remove " + attachment.name}
+                          onPress={() => setFiles((old) => old.filter((_, idx) => idx !== i))}
+                        >
+                          <X />
+                        </IconButton>
+                      </div>
+                    ))}
                   </PromptInput.Attachments>
                 )}
                 <PromptInput.TextArea
@@ -639,7 +776,7 @@ export function Conversation(props: ConversationProps) {
                       size="sm"
                       variant="ghost"
                       className="attachFile"
-                      aria-label="Attach text or code"
+                      aria-label="Attach files or images"
                       onPress={() => upload.current?.click()}
                     >
                       <Paperclip size={17} /> Attach file
@@ -647,8 +784,8 @@ export function Conversation(props: ConversationProps) {
                   ) : (
                     <PromptInput.Action
                       variant="ghost"
-                      aria-label="Attach text or code"
-                      tooltip="Attach text or code"
+                      aria-label="Attach files or images"
+                      tooltip="Attach files or images"
                       onPress={() => upload.current?.click()}
                     >
                       <Paperclip size={17} />
@@ -656,10 +793,11 @@ export function Conversation(props: ConversationProps) {
                   )}
                   <input
                     type="file"
+                    multiple
                     ref={upload}
                     hidden
                     onChange={(e) => {
-                      void addFile(e.target.files?.[0])
+                      void addFiles(Array.from(e.target.files ?? []))
                       e.target.value = ""
                     }}
                   />
@@ -679,13 +817,25 @@ export function Conversation(props: ConversationProps) {
                     <AccessMenu builtin={!cli} value={access} change={changeAccess} busy={busy || sending} />
                   )}
                   <Tooltip delay={450}>
-                    <PromptInput.Send
-                      aria-label={busy ? "Stop generating" : "Send message"}
-                      isDisabled={!busy && (compacting || !brief.trim())}
-                      className="send"
-                    >
-                      {busy ? <Square size={14} /> : <ArrowUp size={19} />}
-                    </PromptInput.Send>
+                    {attachmentsOnly && !busy ? (
+                      <Button
+                        isIconOnly
+                        className="send"
+                        aria-label="Send message"
+                        isDisabled={preparing || sending || compacting}
+                        onPress={() => void submit()}
+                      >
+                        <ArrowUp size={19} />
+                      </Button>
+                    ) : (
+                      <PromptInput.Send
+                        aria-label={busy ? "Stop generating" : "Send message"}
+                        isDisabled={!busy && (compacting || preparing || sending || !brief.trim())}
+                        className="send"
+                      >
+                        {busy ? <Square size={14} /> : <ArrowUp size={19} />}
+                      </PromptInput.Send>
+                    )}
                     <Tooltip.Content>{busy ? "Stop generating" : "Send message"}</Tooltip.Content>
                   </Tooltip>
                 </PromptInput.ToolbarEnd>

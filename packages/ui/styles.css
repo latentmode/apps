@@ -1305,7 +1305,8 @@ small,
   flex: 1 1 200px;
   overflow-wrap: anywhere;
 }
-.budgetRow .text-field, .budgetRow input {
+.budgetRow .text-field,
+.budgetRow input {
   width: 154px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
@@ -1384,4 +1385,91 @@ small,
   .prefRow .segment__item svg {
     display: none;
   }
+}
+
+.fileList,
+.pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pictures {
+  justify-content: flex-end;
+  margin-bottom: 6px;
+}
+.picture {
+  position: relative;
+  flex: none;
+  width: 62px;
+  height: 62px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 11px;
+  overflow: visible;
+  background: var(--canvas);
+}
+.pictures .picture {
+  width: min(132px, 27vw);
+  height: min(98px, 20vw);
+}
+.picture > .button:first-child,
+.picture img {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border-radius: inherit;
+  object-fit: cover;
+}
+.picture > button:last-child:not(:first-child) {
+  position: absolute;
+  right: -4px;
+  top: -4px;
+  width: 21px;
+  height: 21px;
+  min-width: 0;
+  color: var(--strong);
+  background: var(--canvas);
+  box-shadow: 0 0 0 1px var(--stroke);
+  opacity: 1;
+}
+.conversation[data-dropping] {
+  position: relative;
+}
+.conversation[data-dropping]::after {
+  content: "Drop files or images to attach";
+  position: absolute;
+  inset: 12px;
+  pointer-events: none;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  border: 1px dashed var(--ghost);
+  background: color-mix(in srgb, var(--canvas) 90%, transparent);
+  color: var(--strong);
+  font-weight: 500;
+}
+.composer .fileList {
+  max-height: min(24vh, 168px);
+  overflow: auto;
+  padding-bottom: 5px;
+}
+.sentFile {
+  margin-bottom: 5px;
+  font-size: 13px;
+}
+.sentFile summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.sentFile pre {
+  margin: 6px 0;
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font:
+    12px/1.6 ui-monospace,
+    monospace;
 }

@@ -7,6 +7,13 @@ type Write = (message: Packet) => void
 export type Client = { start: () => void; receive: (message: Packet) => Promise<boolean> }
 
 const info = { name: "latent-agent", version: "0.1.0" }
+function pictures(r: Run) {
+  return Array.from(r.images?.values() ?? [], (url) => ({
+    url,
+    mimeType: url.slice(5, url.indexOf(";")),
+    data: url.slice(url.indexOf(",") + 1),
+  }))
+}
 function detail(...parts: unknown[]) {
   return parts
     .filter(Boolean)
@@ -62,7 +69,14 @@ export function codexPolicy(access: Access) {
 function antigravity(r: Run, prompt: string, write: Write): Client {
   const send = (id: number, method: string, params: Packet) => write({ jsonrpc: "2.0", id, method, params })
   let sessionId: string
-  const begin = () => send(4, "session/prompt", { sessionId, prompt: [{ type: "text", text: prompt }] })
+  const begin = () =>
+    send(4, "session/prompt", {
+      sessionId,
+      prompt: [
+        { type: "text", text: prompt },
+        ...pictures(r).map(({ data, mimeType }) => ({ type: "image", data, mimeType })),
+      ],
+    })
   return {
     start: () => send(1, "initialize", { protocolVersion: 1, clientCapabilities: {}, clientInfo: info }),
     async receive({ method, id, params, result, error }) {
@@ -83,6 +97,8 @@ function antigravity(r: Run, prompt: string, write: Write): Client {
       } else if (method && id != null) {
         write({ jsonrpc: "2.0", id, error: { code: -32601, message: "Unsupported client method" } })
       } else if (id === 1) {
+        if (r.images?.size && !result.agentCapabilities?.promptCapabilities?.image)
+          throw Error("This Antigravity client does not support image input. Select a vision model.")
         send(2, "session/new", { cwd: r.cwd, mcpServers: [] })
       } else if (id === 2) {
         sessionId = result.sessionId
@@ -115,7 +131,11 @@ function codex(r: Run, prompt: string, write: Write): Client {
     write({
       id: 3,
       method: "turn/start",
-      params: { threadId, model, input: [{ type: "text", text: prompt }] },
+      params: {
+        threadId,
+        model,
+        input: [{ type: "text", text: prompt }, ...pictures(r).map(({ url }) => ({ type: "image", url }))],
+      },
     })
   }
   let last = ""
@@ -206,7 +226,18 @@ function claude(r: Run, prompt: string, write: Write): Client {
     start: () =>
       write({
         type: "user",
-        message: { role: "user", content: prompt },
+        message: {
+          role: "user",
+          content: r.images?.size
+            ? [
+                ...pictures(r).map(({ data, mimeType }) => ({
+                  type: "image",
+                  source: { type: "base64", media_type: mimeType, data },
+                })),
+                { type: "text", text: prompt },
+              ]
+            : prompt,
+        },
         parent_tool_use_id: null,
         session_id: "",
       }),

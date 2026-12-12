@@ -65,6 +65,8 @@ export function flint() {
   }
 }
 const windows = new Map<string, number>()
+const nonVisual = new Set<string>()
+export const textOnly = (id: string) => nonVisual.has(id)
 export function modelWindows(ids: string[]) {
   return Object.fromEntries(ids.filter((id) => windows.has(id)).map((id) => [id, windows.get(id)!]))
 }
@@ -95,10 +97,19 @@ async function readModels({ url, key }: ReturnType<typeof flint>) {
     })
     if (!res.ok) return []
     const body = (await res.json()) as {
-      data: { id: string; context_length?: number; max_model_len?: number }[]
+      data: {
+        id: string
+        context_length?: number
+        max_model_len?: number
+        vision?: boolean
+        input_modalities?: string[]
+      }[]
     }
     windows.clear()
+    nonVisual.clear()
     for (const m of body.data) {
+      if (m.vision === false || (Array.isArray(m.input_modalities) && !m.input_modalities.includes("image")))
+        nonVisual.add(m.id)
       const limit = Math.min(
         ...[m.context_length, m.max_model_len].filter(
           (n): n is number => !!n && Number.isSafeInteger(n) && n > 0,
@@ -126,6 +137,7 @@ export async function services(routerSaved: boolean): Promise<Services> {
 }
 export interface Run {
   thread: Thread
+  images?: Map<string, string>
   commands?: CommandSession
   contextLimit?: number
   worker?: WorkerMode
@@ -269,7 +281,7 @@ export async function run(request: Run, cast: Character[] = []) {
     provider: engine,
     baseUrl: connection.url,
     reasoning: false,
-    input: ["text"],
+    input: request.images?.size ? ["text", "image"] : ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: limit,
     maxTokens: agent ? Math.min(project ? 8192 : 4096, Math.floor(limit / 4)) : 4096,
@@ -298,9 +310,26 @@ export async function run(request: Run, cast: Character[] = []) {
     tools: project?.tools,
     messages: turns.map((line, i) => {
       const text =
-        line.text +
+        (agent ? line.text : turnText(line)) +
         (request.excerpt && i === turns.length - 1 ? "\n\nAttached selection:\n" + request.excerpt : "")
-      if (line.role === "user") return { role: "user", content: text, timestamp: i }
+      if (line.role === "user") {
+        const images = (line.images ?? []).flatMap((id) => {
+          const url = request.images?.get(id)
+          if (!url) return []
+          return [
+            {
+              type: "image" as const,
+              mimeType: url.slice(5, url.indexOf(";")),
+              data: url.slice(url.indexOf(",") + 1),
+            },
+          ]
+        })
+        return {
+          role: "user",
+          content: images.length ? [{ type: "text" as const, text }, ...images] : text,
+          timestamp: i,
+        }
+      }
       return {
         role: "assistant",
         api: model.api,
@@ -366,6 +395,8 @@ export async function run(request: Run, cast: Character[] = []) {
         const message = (ev.error.errorMessage || "Generation failed.")
           .replaceAll(apiKey, "[hidden]")
           .slice(0, 450)
+        if (request.images?.size && /vision|image|multimodal/i.test(message))
+          throw Error("The model rejected the image. Try a smaller screenshot or select a vision model.")
         throw Error(
           local && /connect|fetch failed/i.test(message)
             ? "Start Flint and load a model, then retry."

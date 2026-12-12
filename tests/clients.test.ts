@@ -194,3 +194,28 @@ test("client failures identify a recovery action", () => {
   expect(clientError(run, "resource_exhausted").message).toContain("usage limit")
   expect(clientError(run, "failure Bearer example").message).not.toContain("example")
 })
+
+test("image input uses each coding client's payload format", async () => {
+  const url = "data:image/png;base64,YWJj"
+  const images = new Map([["a", url]])
+  const open = fixture("codex")
+  open.run.images = images
+  await open.receive({ id: 1, result: {} })
+  await open.receive({ id: 2, result: { thread: { id: "t" } } })
+  expect(open.writes.at(-1)?.params.input[1]).toEqual({ type: "image", url })
+  const claude = fixture("claude")
+  claude.run.images = images
+  const rows: Record<string, any>[] = []
+  client(claude.run, "query", (m) => rows.push(m)).start()
+  expect(rows[0].message.content[0]).toEqual({
+    type: "image",
+    source: { type: "base64", media_type: "image/png", data: "YWJj" },
+  })
+  const agy = fixture("agy")
+  agy.run.images = images
+  await expect(agy.receive({ id: 1, result: {} })).rejects.toThrow("image input")
+  await agy.receive({ id: 1, result: { agentCapabilities: { promptCapabilities: { image: true } } } })
+  await agy.receive({ id: 2, result: { sessionId: "s", modes: { availableModes: [{ id: "default" }] } } })
+  await agy.receive({ id: 3, result: {} })
+  expect(agy.writes.at(-1)?.params.prompt[1]).toEqual({ type: "image", data: "YWJj", mimeType: "image/png" })
+})
