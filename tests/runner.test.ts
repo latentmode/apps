@@ -16,7 +16,7 @@ import {
 } from "../packages/protocol"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { mkdtempSync, rmSync, statSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs"
 import { createHmac } from "node:crypto"
 
 let tmp: string
@@ -148,18 +148,66 @@ test("cancel prevents duplicates and does not remove other generations", async (
   runner.active.get(t2.id)!.abort()
   await Bun.sleep(1)
 })
-test("projects stay on disk, show git changes, and scope access to the selected agent", async () => {
-  const p = project("First project", true, tmp)
-  expect(() => project("../escape", true, tmp)).toThrow()
-  expect(() => project("First project", true, tmp)).toThrow()
+test("connecting an existing folder makes no files and keeps chat context scoped to it", async () => {
+  const folder = join(tmp, "First project")
+  mkdirSync(folder)
+  const p = project("~/First project", tmp)
+  expect(p.path).toBe(realpathSync(folder))
+  expect(() => project("../escape", tmp)).toThrow()
+  expect(() => project("~/missing", tmp)).toThrow("Can’t open")
+  expect(() => project("~/", tmp)).toThrow("specific")
+  expect(() => project("/", tmp)).toThrow("specific")
+  expect(readdirSync(tmp)).toEqual(["First project"])
+  const runner = new Runner(db, async (r) => r.text(r.cwd!))
+  const row = runner.addProject(p.path)
+  expect(runner.addProject(folder).id).toBe(row.id)
+  expect(runner.projectStatus(row.id).git).toBe(false)
+  expect((await runner.review(row.id)).diff).toBe("")
+  const request: Send = {
+    ...send,
+    app: "agent",
+    project: row.id,
+    access: "ask",
+    choice: { engine: "codex", model: "" },
+  }
+  const t = await runner.begin(request)
+  await Bun.sleep(1)
+  expect(runner.read(t.id).messages.at(-1)?.text).toBe(p.path)
+  const second = runner.addProject(tmp)
+  await expect(runner.begin({ ...request, thread: t.id, project: second.id })).rejects.toThrow(
+    "different context",
+  )
+  expect(readdirSync(p.path)).toEqual([])
+})
+test("old create requests cannot make a folder or initialize Git", async () => {
+  const key = uid()
+  const server = serve(new Runner(db), key, ".", 0)
+  try {
+    const input = join(tmp, "missing")
+    const response = await fetch("http://127.0.0.1:" + server.port + "/api/project", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+      body: JSON.stringify({ input, create: true }),
+    })
+    expect(response.status).toBe(400)
+    expect(existsSync(input)).toBe(false)
+    expect(db.all()).toEqual([])
+  } finally {
+    await server.stop(true)
+  }
+})
+test("existing Git repositories show changes and scope access to the selected agent", async () => {
+  const p = project(tmp)
+  expect(Bun.spawnSync(["git", "init", "-q"], { cwd: p.path }).exitCode).toBe(0)
   await Bun.write(join(p.path, "note.txt"), "a sentence\n")
+  expect(() => project(join(p.path, "note.txt"))).toThrow("specific")
   Bun.spawnSync(["git", "add", "note.txt"], { cwd: p.path })
   expect((await changes(p)).diff).toContain("+a sentence")
   const runner = new Runner(db, async (r) => {
     r.text(r.access || "answer")
   })
-  const row = runner.addProject(p.path, false)
-  expect(runner.addProject(p.path, false).id).toBe(row.id)
+  const row = runner.addProject(p.path)
+  expect(runner.projectStatus(row.id).git).toBe(true)
   const request: Send = {
     ...send,
     app: "agent",
@@ -220,7 +268,7 @@ test("Agent polling streams only new text and recovers when another turn starts"
         done = resolve
       }),
   )
-  const project = runner.addProject(tmp, false).id
+  const project = runner.addProject(tmp).id
   const request: Send = {
     ...send,
     app: "agent",
@@ -265,7 +313,7 @@ test("decisions belong to one live request, survive reload, and clear on Stop", 
   const runner = new Runner(db, async (r) =>
     r.text((await r.approve("Edit file?", "notes.md")) ? "allowed" : "denied"),
   )
-  const project = runner.addProject(tmp, false).id
+  const project = runner.addProject(tmp).id
   const request: Send = {
     ...send,
     app: "agent",
@@ -317,7 +365,7 @@ test("separate libraries retain legacy roleplay and writing threads, IDs and tim
   const chat = make({})
   const roleplay = make({ character: character.id })
   const edits = make({ story: manuscript.id })
-  const project = runner.addProject(tmp, false)
+  const project = runner.addProject(tmp)
   const task = make({ app: "agent", project: project.id })
   expect(db.forApp("chat")).toEqual([chat])
   expect(db.forApp("scenes")).toEqual([

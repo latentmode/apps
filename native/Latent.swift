@@ -171,6 +171,8 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
       let panel = NSOpenPanel()
       panel.canChooseFiles = false
       panel.canChooseDirectories = true
+      panel.canCreateDirectories = true
+      panel.prompt = "Choose Folder"
       panel.beginSheetModal(for: window) { [weak self] result in
         guard result == .OK, let path = panel.url?.path else { return }
         self?.content.callAsyncJavaScript(
@@ -276,8 +278,8 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
     app.addItem(
       withTitle: "Quit " + name, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     let file = menu("File")
-    let newTitle = ["chat": "New Chat", "agent": "New Task", "scenes": "New Story"]
-    shortcut(file, newTitle[surface] ?? "New", "n")
+    shortcut(file, surface == "scenes" ? "New Story" : "New Chat", "n")
+    if surface == "agent" { shortcut(file, "Open Folder…", "o") }
     file.addItem(
       withTitle: "Open in Default Browser", action: #selector(openInBrowser), keyEquivalent: ""
     ).target = self

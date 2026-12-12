@@ -212,7 +212,7 @@ async function exchange(r: Run, prompt: string, cmd: string[], env: Record<strin
       )
     }
     if (!emitted && !r.thread.messages.at(-1)?.permissionDenied)
-      throw Error("The turn finished without a message. Check Project changes before retrying.")
+      throw Error("The turn finished without a message. Check the project files before retrying.")
   } catch (e) {
     if (!r.signal.aborted) {
       const error = e instanceof Error ? e.message : "Connection failed."

@@ -1,65 +1,87 @@
 import { useState, useEffect, useId, memo } from "react"
 import { Button, Dropdown, Modal } from "@heroui/react"
-import { Check, ChevronDown, ChevronRight, Folder, FolderOpen, FolderPlus, RefreshCw, X } from "lucide-react"
+import { Check, ChevronDown, ChevronRight, FolderOpen, Settings2, RefreshCw, X } from "lucide-react"
 import { api, Dialog, IconButton, native } from "../../packages/ui/shared"
 import type { Project } from "../../packages/protocol"
 
-export function TaskHeading({
+export function useProjectGit(id?: string) {
+  const [repository, setRepository] = useState("")
+  useEffect(() => {
+    if (!id) return
+    let live = true
+    const check = () => {
+      api<{ git: boolean }>("project-status", { id })
+        .then(({ git }) => live && setRepository(git ? id : ""))
+        .catch(() => live && setRepository(""))
+    }
+    check()
+    window.addEventListener("focus", check)
+    return () => {
+      live = false
+      window.removeEventListener("focus", check)
+    }
+  }, [id])
+  return !!id && id === repository
+}
+
+export function ProjectMenu({
   current,
   projects,
   pick,
-  start,
+  openFolder,
+  manage,
 }: {
   current: Project
   projects: Project[]
   pick: (project: Project) => void
-  start: (create: boolean) => void
+  openFolder: () => void
+  manage: (project: Project) => void
 }) {
   return (
-    <h2 className="startHeading">
-      <span>New task in</span>
-      <Dropdown>
-        <Button variant="ghost" className="taskProject" aria-label={"Switch project, " + current.title}>
-          <span className="ellipsis">{current.title}</span>
-          <ChevronDown size={17} aria-hidden />
-        </Button>
-        <Dropdown.Popover placement="bottom start" className="startMenu">
-          <Dropdown.Menu aria-label="Projects">
-            <Dropdown.Section aria-label="Open projects">
-              {projects.map((p) => (
-                <Dropdown.Item key={p.id} id={p.id} textValue={p.title} onAction={() => pick(p)}>
-                  <Folder size={15} aria-hidden />
-                  <span className="grow ellipsis" title={p.path}>
-                    {p.title}
-                  </span>
-                  {p.id === current.id && <Check size={15} aria-label="Current project" />}
-                </Dropdown.Item>
-              ))}
-            </Dropdown.Section>
-            <Dropdown.Section aria-label="Add a project">
-              <Dropdown.Item id="open" textValue="Open folder" onAction={() => start(false)}>
-                <FolderOpen size={15} aria-hidden /> Open folder
+    <Dropdown>
+      <Button variant="ghost" className="taskProject" aria-label={"Switch project, " + current.title}>
+        <span className="ellipsis" title={current.path}>
+          {current.title}
+        </span>
+        <ChevronDown size={17} aria-hidden />
+      </Button>
+      <Dropdown.Popover placement="bottom start" className="startMenu projectMenu">
+        <Dropdown.Menu aria-label="Projects">
+          <Dropdown.Section aria-label="Project folders">
+            {projects.map((p) => (
+              <Dropdown.Item
+                key={p.id}
+                id={p.id}
+                textValue={p.title}
+                onAction={() => {
+                  if (p.id !== current.id) pick(p)
+                }}
+              >
+                <span className="projectOption grow" title={p.path}>
+                  <span className="ellipsis">{p.title}</span>
+                  <small className="ellipsis" dir="rtl">
+                    <bdi>{p.path}</bdi>
+                  </small>
+                </span>
+                {p.id === current.id && <Check size={15} aria-label="Current project" />}
               </Dropdown.Item>
-              <Dropdown.Item id="new" textValue="New project" onAction={() => start(true)}>
-                <FolderPlus size={15} aria-hidden /> New project
-              </Dropdown.Item>
-            </Dropdown.Section>
-          </Dropdown.Menu>
-        </Dropdown.Popover>
-      </Dropdown>
-    </h2>
+            ))}
+          </Dropdown.Section>
+          <Dropdown.Section aria-label="Folder actions">
+            <Dropdown.Item id="open" textValue="Open folder" onAction={openFolder}>
+              <FolderOpen size={15} aria-hidden /> Open folder <kbd aria-hidden>⌘ O</kbd>
+            </Dropdown.Item>
+            <Dropdown.Item id="manage" textValue="Manage project" onAction={() => manage(current)}>
+              <Settings2 size={15} aria-hidden /> Manage project
+            </Dropdown.Item>
+          </Dropdown.Section>
+        </Dropdown.Menu>
+      </Dropdown.Popover>
+    </Dropdown>
   )
 }
 
-export function ProjectDialog({
-  close,
-  create,
-  done,
-}: {
-  close: () => void
-  create: boolean
-  done: (p: Project) => void
-}) {
+export function ProjectDialog({ close, done }: { close: () => void; done: (p: Project) => void }) {
   const id = useId()
   const [input, set] = useState(""),
     [error, fail] = useState(""),
@@ -69,14 +91,14 @@ export function ProjectDialog({
     fail("")
   }
   useEffect(() => {
-    if (create || !native) return
+    if (!native) return
     window.latentFolder = change
     return () => {
       delete window.latentFolder
     }
-  }, [create])
+  }, [])
   return (
-    <Dialog title={create ? "New project" : "Open project"} close={close}>
+    <Dialog title="Open folder" close={close}>
       <form
         className="formBody projectForm"
         onSubmit={async (e) => {
@@ -84,7 +106,7 @@ export function ProjectDialog({
           if (busy || !input.trim()) return
           lock(true)
           try {
-            done(await api<Project>("project", { input, create }))
+            done(await api<Project>("project", { input }))
           } catch (e) {
             fail((e as Error).message)
           } finally {
@@ -94,7 +116,7 @@ export function ProjectDialog({
       >
         <Modal.Body>
           <div className="fieldLabel">
-            <label htmlFor={id}>{create ? "Project name" : "Folder path"}</label>
+            <label htmlFor={id}>Folder path</label>
             <div className="projectInput">
               <input
                 id={id}
@@ -109,9 +131,9 @@ export function ProjectDialog({
                 aria-describedby={error ? id + "-error " + id + "-hint" : id + "-hint"}
                 value={input}
                 onChange={(e) => change(e.currentTarget.value)}
-                placeholder={create ? "My next project" : "~/Work/my-project"}
+                placeholder="~/Work/my-project"
               />
-              {!create && native && (
+              {native && (
                 <Button
                   size="sm"
                   variant="secondary"
@@ -132,15 +154,9 @@ export function ProjectDialog({
             </p>
           )}
           <p className="sub" id={id + "-hint"}>
-            {create ? (
-              "Creates a Git repository in ~/Work/Latent Projects."
-            ) : (
-              <>
-                Only open projects you trust.
-                <br />
-                Agents can edit files and run commands.
-              </>
-            )}
+            Only open folders you trust.
+            <br />
+            Agents can edit files and run commands.
           </p>
         </Modal.Body>
         <Modal.Footer>
@@ -148,7 +164,7 @@ export function ProjectDialog({
             Cancel
           </Button>
           <Button isDisabled={busy || !input.trim()} type="submit">
-            {create ? "Create project" : "Open project"}
+            Open folder
           </Button>
         </Modal.Footer>
       </form>

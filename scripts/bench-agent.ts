@@ -30,7 +30,7 @@ const runner = new Runner(
 const token = uid()
 const server = serve(runner, token, "./dist", 0)
 try {
-  const project = runner.addProject(tmp, false).id
+  const project = runner.addProject(tmp).id
   const choice = { engine: "codex", model: "" } as const
   const sample = db.put<Thread>({
     kind: "thread",

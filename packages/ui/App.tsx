@@ -8,10 +8,7 @@ import {
   PanelLeft,
   BookOpen,
   Plus,
-  FolderOpen,
-  Folder,
   Monitor,
-  ChevronDown,
   MoreHorizontal,
   PenLine,
   RefreshCw,
@@ -21,7 +18,7 @@ import {
 } from "lucide-react"
 import { LatentMark } from "./Artwork"
 import { ModelSettings } from "./ModelSettings"
-import { Review, ProjectDialog, TaskHeading } from "../../apps/agent/Projects"
+import { Review, ProjectDialog, ProjectMenu, useProjectGit } from "../../apps/agent/Projects"
 import { api, usePref, agent, appName, surface, native, Dialog, Field, IconButton } from "./shared"
 import {
   type Item,
@@ -42,7 +39,7 @@ import { Conversation, type ConversationProps } from "./Conversation"
 
 const byDate = (a: Item, b: Item) => b.updated - a.updated
 const empty: Services = { flint: [], agents: {}, router: false }
-const subject = { chat: "chat", scenes: "story", agent: "task" }[surface]
+const subject = { chat: "chat", scenes: "story", agent: "chat" }[surface]
 
 // An app bundle can be exchanged while its WebKit window is still open.
 // Check the runner's actual entry points, including CSS-only rebuilds.
@@ -177,12 +174,15 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
 
   const threads = items.filter((i): i is Thread => i.kind === "thread" && i.app === surface)
   const projects = items.filter((i): i is Project => i.kind === "project")
-  const project = projects.find((p) => p.id === projectId)
+  const projectById = new Map(projects.map((p) => [p.id, p]))
   const characters = items.filter((i): i is Character => i.kind === "character")
   const character = characters.find((c) => c.id === characterId)
   const stories = items.filter((i): i is Story => i.kind === "story")
   const story = stories.find((s) => s.id === storyId)
   const thread = story ? threads.find((t) => t.story === story.id) : threads.find((t) => t.id === threadId)
+  // The selected folder is a default for new chats. Existing chats own their working directory.
+  const project = projectById.get(thread ? thread.project || "" : projectId)
+  const git = useProjectGit(project?.id)
   const inLibrary = !!scenes && (!!story || (!thread && !character))
   const active = threads
     .filter((t) => t.messages.at(-1)?.status === "running")
@@ -253,6 +253,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
     openStory("")
     choose("")
     switchTo("")
+    inspect(false)
   }
   function library(s?: Story) {
     fresh()
@@ -271,7 +272,6 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
   function pick(p: Project) {
     fresh()
     projectTo(p.id)
-    inspect(false)
   }
   function visit(t: Thread) {
     fresh()
@@ -302,16 +302,19 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
       localStorage.removeItem("story." + target.id)
       localStorage.removeItem("dismiss." + target.id)
       localStorage.removeItem("draft." + target.id)
-      if (target.id === projectId) projectTo("")
+      if (target.id === projectId) {
+        inspect(false)
+        projectTo(projects.find((p) => p.id !== target.id)?.id || "")
+      }
       close()
       await refresh()
     } catch (e) {
       notice(String(e))
     }
   }
-  function startProject(create: boolean) {
+  function openFolder() {
     slide(false)
-    modal(create ? "create" : "open")
+    modal("open")
   }
   async function save<T extends Character | Story>(item: T) {
     const result = await api<T>("save", item)
@@ -352,14 +355,26 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
       if (thread) upsert(await api<Thread>("permission", { id: thread.id, requestId, allow }))
     },
     stop,
-    startProject,
+    openFolder,
+    git,
     heading:
       !thread &&
       (scenes && character ? (
         <scenes.SceneHeading current={character} characters={characters} talk={talk} edit={edit} />
       ) : (
         agent &&
-        project && <TaskHeading current={project} projects={projects} pick={pick} start={startProject} />
+        project && (
+          <h2 className="startHeading">
+            <span>New chat in</span>
+            <ProjectMenu
+              current={project}
+              projects={projects}
+              pick={pick}
+              openFolder={openFolder}
+              manage={more}
+            />
+          </h2>
+        )
       )),
     notify: notice,
     settings: openPreferences,
@@ -382,6 +397,12 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
           e.preventDefault()
           create()
           break
+        case "o":
+          if (agent) {
+            e.preventDefault()
+            openFolder()
+          }
+          break
         case "k":
           e.preventDefault()
           modal("search")
@@ -400,16 +421,28 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
     return () => window.removeEventListener("keydown", key)
   })
   function threadRow(t: Thread) {
+    const folder = t.project ? projectById.get(t.project) : undefined
     return (
       <div className={"threadRow " + (t.id === threadId && !settingsPage ? "current" : "")} key={t.id}>
-        <button className="threadBtn" onClick={() => visit(t)}>
+        <button
+          className="threadBtn"
+          onClick={() => visit(t)}
+          title={folder?.path}
+          aria-label={folder ? t.title : undefined}
+          aria-describedby={folder ? "folder-" + t.id : undefined}
+        >
           {t.messages.at(-1)?.status === "running" && (
             <i
               className={t.approval ? "dot waiting" : "dot"}
               title={t.approval ? "Permission requested" : "Working"}
             />
           )}
-          <span className="ellipsis">{t.title}</span>
+          <span className="threadTitle ellipsis">{t.title}</span>
+          {folder && (
+            <small id={"folder-" + t.id} className="threadProject ellipsis">
+              {folder.title}
+            </small>
+          )}
         </button>
         <IconButton label={"Manage " + t.title} onPress={() => more(t)}>
           <Ellipsis />
@@ -428,6 +461,8 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
               !query ||
               [
                 i.title,
+                i.kind === "thread" && i.project ? projectById.get(i.project)?.title : "",
+                i.kind === "project" ? i.path : "",
                 i.kind === "thread"
                   ? i.messages.map((m) => m.text).join(" ")
                   : i.kind === "story"
@@ -438,7 +473,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
                 .toLowerCase()
                 .includes(query.toLowerCase()),
           )
-  const title = agent ? project?.title || "Latent Agent" : story?.title || character?.title || thread?.title
+  const title = story?.title || character?.title || thread?.title
   return (
     <div
       className={`shell ${surface} ${collapsed ? "narrow" : ""} ${mobile ? "showNav" : ""} ${native ? "native" : "web"}`}
@@ -462,7 +497,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
               <BookOpen /> Library
             </button>
           ) : (
-            <button className="navBtn new" onClick={fresh}>
+            <button className={agent && (thread || settingsPage) ? "navBtn" : "navBtn new"} onClick={fresh}>
               <SquarePen />
               New {subject}
               <kbd>⌘ N</kbd>
@@ -472,90 +507,51 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
             <Search />
             Search<kbd>⌘ K</kbd>
           </button>
-          {agent && (
-            <button className="navBtn" onClick={() => startProject(false)}>
-              <FolderOpen />
-              Open project
-            </button>
-          )}
         </nav>
         <div className="sideScroll">
-          {agent ? (
+          {scenes && !!stories.length && (
             <>
               <div className="group">
-                <span>Projects</span>
-                <IconButton label="Create project" onPress={() => startProject(true)}>
+                Stories
+                <IconButton label="Create story" onPress={create}>
                   <Plus />
                 </IconButton>
               </div>
-              {projects.map((p) => (
-                <div key={p.id}>
-                  <div
-                    className={
-                      "threadRow " + (project === p && !settingsPage ? (thread ? "parent" : "current") : "")
-                    }
-                  >
-                    <button className="threadBtn" onClick={() => pick(p)}>
-                      <Folder />
-                      <span className="ellipsis">{p.title}</span>
-                    </button>
-                    <IconButton label={"Manage " + p.title} onPress={() => more(p)}>
-                      <Ellipsis />
-                    </IconButton>
-                  </div>
-                  {project === p && (
-                    <div className="children">{recents.filter((t) => t.project === p.id).map(threadRow)}</div>
-                  )}
-                </div>
+              {stories.slice(0, 5).map((s) => (
+                <button
+                  className={"navBtn compact" + (story === s ? " new" : "")}
+                  key={s.id}
+                  onClick={() => library(s)}
+                >
+                  <BookOpen />
+                  <span className="ellipsis">{s.title}</span>
+                </button>
               ))}
             </>
-          ) : (
+          )}
+          {scenes && !!characters.length && (
             <>
-              {scenes && !!stories.length && (
-                <>
-                  <div className="group">
-                    Stories
-                    <IconButton label="Create story" onPress={create}>
-                      <Plus />
-                    </IconButton>
-                  </div>
-                  {stories.slice(0, 5).map((s) => (
-                    <button
-                      className={"navBtn compact" + (story === s ? " new" : "")}
-                      key={s.id}
-                      onClick={() => library(s)}
-                    >
-                      <BookOpen />
-                      <span className="ellipsis">{s.title}</span>
-                    </button>
-                  ))}
-                </>
-              )}
-              {scenes && !!characters.length && (
-                <>
-                  <div className="group">
-                    Characters
-                    <IconButton label="Add character" onPress={() => edit(scenes.blank)}>
-                      <Plus />
-                    </IconButton>
-                  </div>
-                  {characters.slice(0, 5).map((c) => (
-                    <button key={c.id} className="navBtn compact" onClick={() => talk(c)}>
-                      <scenes.Portrait character={c} />
-                      <span className="ellipsis">{c.title}</span>
-                    </button>
-                  ))}
-                </>
-              )}
-              <div className="group">{scenes ? "Roleplay" : "Recent"}</div>
-              {recents.length ? (
-                recents.map(threadRow)
-              ) : (
-                <p className="emptyList">
-                  {scenes ? "Choose a character to start a scene." : "Your chats will appear here."}
-                </p>
-              )}
+              <div className="group">
+                Characters
+                <IconButton label="Add character" onPress={() => edit(scenes.blank)}>
+                  <Plus />
+                </IconButton>
+              </div>
+              {characters.slice(0, 5).map((c) => (
+                <button key={c.id} className="navBtn compact" onClick={() => talk(c)}>
+                  <scenes.Portrait character={c} />
+                  <span className="ellipsis">{c.title}</span>
+                </button>
+              ))}
             </>
+          )}
+          <div className="group">{scenes ? "Roleplay" : agent ? "Recent chats" : "Recent"}</div>
+          {recents.length ? (
+            recents.map(threadRow)
+          ) : (
+            <p className="emptyList">
+              {scenes ? "Choose a character to start a scene." : "Your chats will appear here."}
+            </p>
           )}
         </div>
         {!agent && (
@@ -616,12 +612,17 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
                 <PanelLeft />
               </IconButton>
             </span>
-            {agent && project && thread ? (
-              <button className="projectTitle" onClick={() => modal("search")}>
-                <Folder size={15} />
-                <span className="ellipsis">{title}</span>
-                <ChevronDown size={14} />
-              </button>
+            {agent && thread ? (
+              <>
+                {project && (
+                  <strong className="chatProject ellipsis" title={project.path}>
+                    {project.title}
+                  </strong>
+                )}
+                <span className="chatTitle ellipsis" title={thread.title}>
+                  {thread.title}
+                </span>
+              </>
             ) : (
               !agent &&
               (!character || thread) && (
@@ -633,7 +634,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
             )}
           </div>
           <div className="headActions">
-            {agent && project && (
+            {agent && git && (
               <IconButton label="Project changes" active={review} onPress={() => inspect(!review)}>
                 <FileDiff />
               </IconButton>
@@ -694,8 +695,9 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
             ) : (
               <Conversation key={threadId || characterId || projectId || "new"} {...chat} />
             )}
-            {agent && project && review && (
+            {agent && project && git && review && (
               <Review
+                key={project.id}
                 project={project}
                 close={() => inspect(false)}
                 revision={thread?.messages.at(-1)?.status || ""}
@@ -714,7 +716,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
               autoFocus
               placeholder={
                 agent
-                  ? "Search tasks and projects…"
+                  ? "Search chats and folders…"
                   : scenes
                     ? "Search stories, characters and roleplay…"
                     : "Search chats…"
@@ -737,7 +739,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
                 }
               >
                 <span className="ellipsis">{i.title}</span>
-                <small>{i.kind}</small>
+                <small>{i.kind === "thread" && i.project ? projectById.get(i.project)?.title : i.kind}</small>
               </button>
             ))}
             {!filtered.length && <p className="sub">No results yet.</p>}
@@ -787,7 +789,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
           <Modal.Body>
             <p className="sub">
               {target.kind === "project"
-                ? "This removes its tasks from Latent. Project files stay on disk."
+                ? "This removes the project and all its chats from Latent. Files stay on disk."
                 : target.kind === "story"
                   ? "This deletes the manuscript and its saved versions. Past assistant threads will remain in your history."
                   : "This permanently deletes “" + target.title + "”."}
@@ -803,10 +805,9 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
           </Modal.Footer>
         </Dialog>
       )}
-      {(dialog === "open" || dialog === "create") && (
+      {agent && dialog === "open" && (
         <ProjectDialog
           close={close}
-          create={dialog === "create"}
           done={(p) => {
             upsert(p)
             pick(p)

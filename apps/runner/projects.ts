@@ -1,32 +1,20 @@
-import { lstatSync, mkdirSync, realpathSync, statSync } from "node:fs"
+import { existsSync, lstatSync, realpathSync, statSync } from "node:fs"
 import { basename, isAbsolute, join, resolve } from "node:path"
 import { homedir } from "node:os"
 import { uid, type Project } from "../../packages/protocol"
 
-export function project(input: string, create: boolean, root = homedir()): Project {
-  if (!input?.trim()) throw Error("Choose a folder or enter a project name.")
-  let path = input.trim().replace(/^~\//, root + "/")
-  if (create) {
-    if (!/^[\p{L}\p{N}][\p{L}\p{N} _.()-]{0,89}$/u.test(path))
-      throw Error("Use a simple project name without slashes.")
-    const base = join(root, "Work", "Latent Projects")
-    mkdirSync(base, { recursive: true })
-    path = join(base, path)
-    try {
-      mkdirSync(path)
-    } catch {
-      throw Error("Cannot create this project. If it already exists, open its folder.")
-    }
+export function project(input: string, root = homedir()): Project {
+  if (typeof input !== "string" || !input.trim()) throw Error("Choose an existing folder.")
+  const requested = input.replace(/^~\//, root + "/")
+  if (!isAbsolute(requested)) throw Error("Use the full path to the project folder.")
+  let path: string
+  try {
+    path = realpathSync(requested)
+  } catch {
+    throw Error("Can’t open this folder. Check the path and permissions.")
   }
-  if (!isAbsolute(path)) throw Error("Use the full path to the project folder.")
-  path = realpathSync(path)
-  if (!statSync(path).isDirectory() || path === "/" || path === root)
+  if (!statSync(path).isDirectory() || path === "/" || path === realpathSync(root))
     throw Error("Choose a specific project folder.")
-  if (create) {
-    const p = Bun.spawnSync(["git", "init", "-b", "main"], { cwd: path, stderr: "pipe" })
-    if (p.exitCode !== 0)
-      throw Error("Created the folder but git init failed. Check Git, then open the existing folder.")
-  }
   return { kind: "project", id: uid(), title: basename(path), updated: 0, path }
 }
 
@@ -35,8 +23,16 @@ export function checkedPath(p: Project) {
     throw Error("Project location changed. Reopen the folder.")
   return p.path
 }
+
+// A worktree can have a .git file. Don't scan or run Git in a parent folder.
+export function hasGit(cwd: string) {
+  return existsSync(join(cwd, ".git")) && !!Bun.which("git")
+}
+
 export async function changes(p: Project) {
   const cwd = checkedPath(p)
+  const unavailable = { status: "Git changes aren’t available for this folder.", diff: "" }
+  if (!hasGit(cwd)) return unavailable
   async function git(args: string[]) {
     const proc = Bun.spawn(
       ["git", "--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", ...args],
@@ -60,8 +56,7 @@ export async function changes(p: Project) {
     }
   }
   const gitRoot = (await git(["rev-parse", "--show-toplevel"])).trim()
-  if (!gitRoot || resolve(gitRoot) !== cwd)
-    return { status: "Open a Git repository root to review changes.", diff: "" }
+  if (!gitRoot || resolve(gitRoot) !== cwd) return unavailable
   const status = await git(["status", "--short", "--untracked-files=normal"])
   const args = ["diff", "--no-color", "--no-ext-diff", "--no-textconv"]
   const diff =

@@ -89,7 +89,10 @@ export function serve(runner: Runner, token: string, dist: string, port: number)
             runner.active.get(data.id)?.abort()
             return json({ ok: true })
           case "/api/project":
-            return json(runner.addProject(data.input, data.create === true))
+            if (data.create) throw Error("Choose an existing folder. Reload older Agent windows first.")
+            return json(runner.addProject(data.input))
+          case "/api/project-status":
+            return json(runner.projectStatus(data.id))
           case "/api/changes":
             return json(await runner.review(data.id))
           case "/api/revisions":

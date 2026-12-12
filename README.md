@@ -6,7 +6,7 @@ Three macOS apps, one local runner. Open any app on its own. Each has its own Do
 | --- | --- | --- |
 | <img src="native/icons/chat.png" width="32" alt=""> **[Latent Chat](#latent-chat)** | Ask questions, work with attachments, and branch conversations. | [Chat](apps/chat) |
 | <img src="native/icons/scenes.png" width="32" alt=""> **[Latent Scenes](#latent-scenes)** | Create characters, roleplay, and revise a manuscript with version history. | [Scenes](apps/scenes) |
-| <img src="native/icons/agent.png" width="32" alt=""> **[Latent Agent](#latent-agent)** | Work in a Git project and review the diff alongside the conversation. | [Agent](apps/agent) |
+| <img src="native/icons/agent.png" width="32" alt=""> **[Latent Agent](#latent-agent)** | Chat about code in any project folder. Review diffs when the folder uses Git. | [Agent](apps/agent) |
 
 [Install](#install) · [Connect a model](#connect-a-model) · [Build from source](#build-and-install) · [Local data](#local-data-and-network) · [Development](#development)
 
@@ -61,7 +61,9 @@ In a manuscript, select a passage and choose **Edit** to revise it in place. Lea
 
 ## Latent Agent
 
-Open a trusted folder or create a Git repository in `~/Work/Latent Projects`. Describe the outcome you want. The agent decides whether to explain, plan, or make changes. Use the access menu beside Send to change permissions. Agent remembers your selection per project in this app or browser.
+Choose **Open folder** (⌘O) and enter a path or click **Browse** on Mac. To start in an empty directory, choose **New Folder** in the Mac picker. Connecting a folder leaves its contents untouched. Git is optional.
+
+Only open folders you trust. Use the access menu beside Send to change permissions. Agent remembers your selection per project in this app or browser.
 
 | Access | What happens |
 | --- | --- |
@@ -73,9 +75,9 @@ The selection applies to the next request. Stop a running turn before switching 
 
 ![Latent Agent showing a coding conversation and a Git diff in the project changes pane](docs/images/agent.png)
 
-On a new task, select the project name above the composer to switch folders. Each project keeps its own draft. The shortcuts add editable prompts to your draft. Press Enter to send.
+**Recent chats** lists conversations across folders, newest first, with the project under each title. Each chat stays tied to its original folder. To work elsewhere, choose **New chat** (⌘N) and select the project name above the composer. Each folder keeps its own draft. Search (⌘K) also finds chats by project name.
 
-**Project changes** groups tracked diffs by file and shows Git status at the repository root. Expand a file to inspect its additions and deletions. Removing a project from Agent removes its task records and leaves the folder on disk.
+At a Git repository root, **Project changes** groups tracked diffs by file and shows Git status. Expand a file to inspect its additions and deletions. To remove a folder and its chats from Agent, select the project name on **New chat** and choose **Manage project**. The files stay on disk.
 
 ## Build and install
 

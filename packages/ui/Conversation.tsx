@@ -16,7 +16,6 @@ import {
   GitBranch,
   RefreshCw,
   FolderOpen,
-  FolderPlus,
   BookOpen,
   FlaskConical,
   ChevronDown,
@@ -260,7 +259,8 @@ export interface ConversationProps {
   project?: Project
   heading?: ReactNode
   character?: Character
-  startProject: (create: boolean) => void
+  openFolder: () => void
+  git: boolean
   settings: () => void
   choice: Choice
   select: (v: Choice) => void
@@ -276,6 +276,7 @@ const taskIdeas = [
   {
     title: "Review changes",
     icon: GitBranch,
+    needsGit: true,
     text: "Review the current changes for bugs and missing tests.",
   },
   {
@@ -333,7 +334,13 @@ export function Conversation(props: ConversationProps) {
   const empty = !thread
   const newChat = empty && !agent && !character
   const modelInHeading = newChat && ready
-  const suggestions = character ? sceneIdeas : agent ? (cli ? taskIdeas : codeIdeas) : chatIdeas
+  const suggestions = character
+    ? sceneIdeas
+    : agent
+      ? cli
+        ? taskIdeas.filter((idea) => props.git || !idea.needsGit)
+        : codeIdeas
+      : chatIdeas
   function set(text: string) {
     update(text)
     localStorage.setItem(cache, text)
@@ -357,7 +364,7 @@ export function Conversation(props: ConversationProps) {
   async function submit() {
     if (sending || busy || !brief.trim()) return
     if (agent && !project) {
-      props.startProject(false)
+      props.openFolder()
       return
     }
     if (!ready) {
@@ -402,17 +409,12 @@ export function Conversation(props: ConversationProps) {
           <div className="starters">
             <div className="welcomeTitle">
               <LatentMark />
-              <h2>Start with a project</h2>
-              <p>Open a folder or create a Git repository on this Mac.</p>
+              <h2>Start with a folder</h2>
+              <p>Choose where Agent should work. Git is optional.</p>
             </div>
-            <div className="projectButtons">
-              <Button variant="secondary" onPress={() => props.startProject(false)}>
-                <FolderOpen /> Open folder
-              </Button>
-              <Button onPress={() => props.startProject(true)}>
-                <FolderPlus /> New project
-              </Button>
-            </div>
+            <Button onPress={props.openFolder}>
+              <FolderOpen /> Open folder
+            </Button>
           </div>
         </div>
       )}

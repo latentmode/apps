@@ -18,7 +18,7 @@ import {
   type Line,
 } from "../../packages/protocol"
 import { Library, started } from "./db"
-import { project, checkedPath, changes } from "./projects"
+import { project, checkedPath, changes, hasGit } from "./projects"
 import { run, keySlot, services, localModels } from "./providers"
 
 function clean(v: unknown, limit: number, required = false) {
@@ -101,8 +101,8 @@ export class Runner {
     const text = proposedText(story, last)
     return this.db.put({ ...story, text }, last.writing.mode, thread.messages.at(-2)?.text)
   }
-  addProject(input: string, create: boolean) {
-    const p = project(input, create)
+  addProject(input: string) {
+    const p = project(input)
     const existing = this.db.all().find((i) => i.kind === "project" && i.path === p.path)
     return existing || this.db.put(p)
   }
@@ -201,6 +201,9 @@ export class Runner {
   }
   review(id: string) {
     return changes(this.item(id, "project"))
+  }
+  projectStatus(id: string) {
+    return { git: hasGit(checkedPath(this.item(id, "project"))) }
   }
   async begin(b: Send) {
     const { app, choice, access } = b
