@@ -148,6 +148,13 @@ test("Codex reviews per mode, falls back only for missing account models and nev
   await receive({ id: 2, result: { thread: { id: "t" }, model: "unavailable", modelProvider: "openai" } })
   await receive({ id: 4, result: { data: [{ id: "included", isDefault: true }] } })
   expect(writes.at(-1)?.params.model).toBe("included")
+  await receive({
+    method: "item/agentMessage/delta",
+    params: { threadId: "child", itemId: "child", delta: "child output" },
+  })
+  expect(
+    await receive({ method: "turn/completed", params: { threadId: "child", turn: { status: "completed" } } }),
+  ).toBe(false)
   await receive({ method: "item/commandExecution/requestApproval", id: 3, params: { command: "git status" } })
   expect(writes.at(-1)?.result.decision).toBe("decline")
   await receive({ method: "item/agentMessage/delta", params: { itemId: "x", delta: "Hello" } })
@@ -162,6 +169,11 @@ test("Codex reviews per mode, falls back only for missing account models and nev
 test("Claude replies to tool checks with the original input and preserves streaming", async () => {
   const { writes, receive, output } = fixture("claude", "ask", true)
   const input = { file_path: "note.txt", content: "sample" }
+  await receive({
+    type: "assistant",
+    parent_tool_use_id: "child",
+    message: { content: [{ type: "text", text: "child output" }] },
+  })
   await receive({
     type: "control_request",
     request_id: "req",

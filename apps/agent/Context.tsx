@@ -2,7 +2,8 @@ import { useState } from "react"
 import { Button, Modal } from "@heroui/react"
 import {
   compactRatio,
-  contextBudget,
+  workingLimit,
+  type Services,
   isCLI,
   type Choice,
   type Thread,
@@ -10,12 +11,13 @@ import {
 } from "../../packages/protocol"
 import { api, Dialog, Field, IconButton } from "../../packages/ui/shared"
 
-type Status = { thread?: Thread; choice: Choice; compacting: boolean }
+type Status = { thread?: Thread; choice: Choice; services: Services; compacting: boolean }
 
-function usage({ thread, choice, compacting }: Status) {
+function usage({ thread, choice, services, compacting }: Status) {
   const meter =
     thread?.choice.engine === choice.engine && thread.choice.model === choice.model ? thread.meter : undefined
-  const limit = meter?.limit ?? contextBudget(choice.engine)
+  const limit =
+    thread?.messages.at(-1)?.status === "running" && meter ? meter.limit : workingLimit(choice, services)
   const checkpoint = thread?.checkpoint?.engine === choice.engine ? thread.checkpoint : undefined
   const used =
     meter?.used ??
@@ -63,6 +65,7 @@ export function ContextDialog(
     stop: () => void
     compact: () => void
     close: () => void
+    settings: () => void
     upsert: (item: Project) => void
   },
 ) {
@@ -169,6 +172,18 @@ export function ContextDialog(
                 stays available.
                 {isCLI(props.choice.engine) ? " The CLI manages its own context during a task." : ""}
               </p>
+              {!isCLI(props.choice.engine) && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => {
+                    close()
+                    props.settings()
+                  }}
+                >
+                  Change context length
+                </Button>
+              )}
             </div>
             {last ? (
               <section>

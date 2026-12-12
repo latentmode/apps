@@ -18,7 +18,7 @@ import {run} from "./apps/runner/providers";
 if(!process.env.CHECK_FLINT) {
   const flint=Bun.serve({hostname:"127.0.0.1",port:0,fetch:req=>Response.json(req.method==="POST"?
     {choices:[{message:{content:"Fixed addition in math.py. Tests passed.\\n[[PROJECT]]\\nRun python3 check.py for addition tests."},finish_reason:"stop"}]}:
-    {data:[{id:"fixture"}]})})
+    {data:[{id:"fixture",context_length:1048576}]})})
   process.env.FLINT_PORT=String(flint.port)
   process.env.FLINT_API_KEY="fixture"
 }
@@ -462,6 +462,27 @@ try {
   await modelMenu.getByText("fixture", { exact: true }).click()
   if (!process.env.CHECK_FLINT) {
     await input.fill("Unsent task")
+    await p.getByRole("button", { name: /^Context ·/ }).click()
+    await p
+      .locator(".contextPanel")
+      .getByText(/131,072 tokens/)
+      .waitFor()
+    await btn("Change context length").click()
+    const budget = p.getByLabel("Context length for fixture")
+    await budget.fill("2m")
+    assert.ok(await btn("Save").isDisabled())
+    await budget.fill("256k")
+    await btn("Save").click()
+    await p.getByRole("button", { name: /^Context ·/ }).click()
+    await p
+      .locator(".contextPanel")
+      .getByText(/262,144 tokens/)
+      .waitFor()
+    await btn("Close").click()
+    await btn("Settings").click()
+    assert.equal(await budget.inputValue(), "262144")
+    await budget.fill("")
+    await btn("Save").click()
     await simulateFlint([fullID])
     await checkModelLabel()
     assert.equal(await input.inputValue(), "Unsent task")

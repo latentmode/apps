@@ -7,12 +7,13 @@ import WebKit
   let page: WKWebView
   let tabID = String(UUID().uuidString.prefix(8)).lowercased()
   private(set) var documentID = UUID().uuidString
-  var selectTab: ((String) -> Void)?
-  private let picker = NSPopUpButton()
+  weak var group: BrowserTabs?
+  private let strip = BrowserTabStrip(frame: .zero)
+  private var addTab: NSButton!
   private let note = NSTextField(
     wrappingLabelWithString: "Enter a web address or preview a local project.")
-  var dismiss: (() -> Void)?
   private var observation: NSKeyValueObservation?
+  private var titles: NSKeyValueObservation?
 
   override init(frame: NSRect) {
     let config = WKWebViewConfiguration()
@@ -25,11 +26,6 @@ import WebKit
     page.isHidden = true
 
     address.placeholderString = "Enter URL or localhost:port"
-    picker.target = self
-    picker.action = #selector(switchTab)
-    picker.toolTip = "Browser tabs"
-    picker.isHidden = true
-    picker.widthAnchor.constraint(lessThanOrEqualToConstant: 96).isActive = true
     address.delegate = self
     address.target = self
     address.action = #selector(go)
@@ -48,28 +44,36 @@ import WebKit
       button.widthAnchor.constraint(equalToConstant: 24).isActive = true
       return button
     }
+    addTab = button("plus", "New tab (⌘T)", #selector(newTab))
+    let tabBar = NSStackView(views: [
+      strip, addTab, button("sidebar.right", "Hide browser", #selector(hideBrowser)),
+    ])
+    tabBar.spacing = 5
     let toolbar = NSStackView(views: [
-      picker,
       button("chevron.left", "Back", #selector(back)),
       button("chevron.right", "Forward", #selector(forward)),
       address, button("arrow.clockwise", "Reload", #selector(reload)),
-      button("xmark", "Close browser", #selector(closeBrowser)),
     ])
     toolbar.spacing = 6
     note.alignment = .center
     note.textColor = .secondaryLabelColor
     note.font = .systemFont(ofSize: 14)
-    for child in [toolbar, note, page] {
+    for child in [tabBar, toolbar, note, page] {
       addSubview(child)
       child.translatesAutoresizingMaskIntoConstraints = false
     }
     NSLayoutConstraint.activate([
       toolbar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
       toolbar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-      toolbar.topAnchor.constraint(equalTo: topAnchor, constant: 32),
+      tabBar.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor),
+      tabBar.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor),
+      tabBar.topAnchor.constraint(equalTo: topAnchor, constant: 32),
+      strip.heightAnchor.constraint(equalToConstant: 30),
+      tabBar.heightAnchor.constraint(equalToConstant: 30),
+      toolbar.topAnchor.constraint(equalTo: tabBar.bottomAnchor, constant: 4),
       toolbar.heightAnchor.constraint(equalToConstant: 40),
       address.heightAnchor.constraint(equalToConstant: 28),
-      page.topAnchor.constraint(equalTo: toolbar.bottomAnchor, constant: 10),
+      page.topAnchor.constraint(equalTo: toolbar.bottomAnchor, constant: 4),
       page.leadingAnchor.constraint(equalTo: leadingAnchor),
       page.trailingAnchor.constraint(equalTo: trailingAnchor),
       page.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -77,6 +81,9 @@ import WebKit
       note.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 24),
       note.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24),
     ])
+    titles = page.observe(\.title, options: [.new]) { [weak self] _, _ in
+      Task { @MainActor in self?.group?.visible?.updateTabs() }
+    }
     observation = page.observe(\.url, options: [.new]) { [weak self] _, _ in
       Task { @MainActor in
         guard let self else { return }
@@ -87,26 +94,19 @@ import WebKit
     }
   }
   required init?(coder: NSCoder) { fatalError() }
-  func updatePicker(_ tabs: [Browser]) {
-    picker.removeAllItems()
-    for tab in tabs {
-      picker.menu?.addItem(
-        withTitle: tab.page.title ?? tab.page.url?.host ?? "New tab", action: nil, keyEquivalent: ""
-      ).representedObject = tab.tabID
-    }
-    picker.selectItem(at: tabs.count - 1)
-    picker.isHidden = tabs.count < 2
+  func updateTabs() {
+    guard let group else { return }
+    strip.update(group)
+    addTab.isEnabled = group.tabs.count < BrowserTabs.maximum
+    addTab.toolTip = addTab.isEnabled ? "New tab (⌘T)" : "Close a tab first (8 tabs open)"
   }
-  @objc private func switchTab() {
-    if let id = picker.selectedItem?.representedObject as? String { selectTab?(id) }
+  @objc private func newTab() {
+    group?.add()?.address.selectText(nil)
   }
+  @objc private func hideBrowser() { group?.hide() }
   @objc func back() { page.goBack() }
   @objc func forward() { page.goForward() }
   @objc func reload() { if page.isHidden { go() } else { page.reload() } }
-  @objc func closeBrowser() {
-    page.stopLoading()
-    dismiss?()
-  }
   @objc func go() {
     let input = address.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !input.isEmpty else { return }
@@ -145,9 +145,16 @@ import WebKit
       decisionHandler(.cancel)
       return
     }
-    if action.targetFrame == nil {
+    let inTab = action.navigationType == .linkActivated && action.modifierFlags.contains(.command)
+    if action.targetFrame == nil || inTab {
       decisionHandler(.cancel)
-      if action.navigationType == .linkActivated { open(url) }
+      if action.navigationType == .linkActivated {
+        if let group {
+          if group.add(url) == nil { NSSound.beep() }
+        } else {
+          open(url)
+        }
+      }
     } else {
       decisionHandler(.allow)
     }
@@ -161,7 +168,7 @@ import WebKit
     documentID = UUID().uuidString
   }
   func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
-    picker.selectedItem?.title = view.title ?? view.url?.host ?? "Tab"
+    group?.visible?.updateTabs()
     if address.currentEditor() == nil { address.stringValue = view.url?.absoluteString ?? "" }
   }
 }

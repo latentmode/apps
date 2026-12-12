@@ -1296,6 +1296,20 @@ small,
   font-size: 14px;
   font-weight: 545;
 }
+.budgetRow {
+  margin-top: 14px;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.budgetRow .grow {
+  flex: 1 1 200px;
+  overflow-wrap: anywhere;
+}
+.budgetRow .text-field, .budgetRow input {
+  width: 154px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
 .localInfo .sub {
   overflow-wrap: anywhere;
   font-size: 12px;

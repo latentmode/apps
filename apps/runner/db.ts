@@ -28,6 +28,7 @@ export class Library {
       story TEXT NOT NULL, version INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL,
       words INTEGER NOT NULL, snapshot BLOB NOT NULL, PRIMARY KEY(story,version)
     )`)
+    this.db.exec("CREATE TABLE IF NOT EXISTS model_budgets (model TEXT PRIMARY KEY, tokens INTEGER NOT NULL)")
     for (const item of this.all()) {
       if (
         item.kind === "story" &&
@@ -45,6 +46,22 @@ export class Library {
         this.put(item)
       }
     }
+  }
+  budgets() {
+    return Object.fromEntries(
+      this.db
+        .query<{ model: string; tokens: number }, []>("SELECT model, tokens FROM model_budgets")
+        .all()
+        .map(({ model, tokens }) => [model, tokens]),
+    )
+  }
+  setBudgets(changes: Record<string, number | null>) {
+    this.db.transaction(() => {
+      for (const [key, tokens] of Object.entries(changes)) {
+        if (tokens === null) this.db.run("DELETE FROM model_budgets WHERE model=?", [key])
+        else this.db.run("INSERT OR REPLACE INTO model_budgets VALUES (?,?)", [key, tokens])
+      }
+    })()
   }
   all(): Item[] {
     return this.db

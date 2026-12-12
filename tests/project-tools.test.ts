@@ -186,7 +186,10 @@ type RequestBody = {
   tools?: { function: { name: string } }[]
 }
 
-async function withFlint(reply: (body: RequestBody) => Response, check: (runner: Runner) => Promise<void>) {
+async function withFlint(
+  reply: (body: RequestBody) => Response | Promise<Response>,
+  check: (runner: Runner) => Promise<void>,
+) {
   const oldPort = process.env.FLINT_PORT
   const db = new Library(":memory:")
   const server = Bun.serve({
@@ -261,6 +264,7 @@ test("Flint only sees files on demand, raw results stay out of follow-ups and Ch
         "websearch",
         "webfetch",
         "download_file",
+        "subagent",
       ])
       expect(JSON.stringify(sent[0])).not.toContain("Project evidence")
       expect(sent[1].messages.at(-1)).toMatchObject({
@@ -432,7 +436,7 @@ test("commands report errors, bound output, filter the environment, time out and
   expect(existsSync(join(root, "marker"))).toBe(false)
 })
 
-function actions(calls: { name: string; args: Record<string, string> }[]) {
+function actions(calls: { name: string; args: Record<string, string | string[]> }[]) {
   return streamReply(
     {
       tool_calls: calls.map(({ name, args }, index) => ({
@@ -445,6 +449,127 @@ function actions(calls: { name: string; args: Record<string, string> }[]) {
     "tool_calls",
   )
 }
+test("parallel explorers have isolated contexts, read tools only and bounded reports", async () => {
+  const requests: RequestBody[] = []
+  let active = 0,
+    peak = 0
+  await withFlint(
+    async (body) => {
+      requests.push(body)
+      const prompt = body.messages[1].content
+      const latest = body.messages.at(-1)!
+      if (prompt === "Parent only") {
+        return latest.role === "user"
+          ? actions([{ name: "subagent", args: { tasks: ["Explore A", "Explore B"] } }])
+          : streamReply({ content: "Together" })
+      }
+      if (latest.role === "user") {
+        peak = Math.max(peak, ++active)
+        await Bun.sleep(120)
+        active--
+        return prompt === "Explore A"
+          ? readCall("read")
+          : actions([{ name: "write_file", args: { path: "bad", content: "unsafe" } }])
+      }
+      return streamReply({ content: prompt + " result" })
+    },
+    async (r) => {
+      const t = await ask(r, "Parent only", r.addProject(root).id)
+      expect(peak).toBe(2)
+      const children = requests.slice(1, -1)
+      expect(children).toHaveLength(4)
+      for (const child of children) {
+        expect(child.tools?.map((t) => t.function.name)).toEqual(["list_files", "read_file", "search_files"])
+        expect(JSON.stringify(child)).not.toContain("Parent only")
+      }
+      expect(JSON.stringify(children)).toContain("Project evidence 751")
+      expect(existsSync(join(root, "bad"))).toBe(false)
+      const reports = requests.at(-1)!.messages.at(-1)!.content
+      expect(reports).toContain("Explore A result")
+      expect(reports).toContain("Explore B result")
+      expect(reports).not.toContain("Project evidence")
+      expect(t.messages.at(-1)?.activity).toHaveLength(2)
+      expect(t.messages.at(-1)?.working).toBeUndefined()
+      expect(r.items("agent").filter((i) => i.kind === "thread")).toHaveLength(1)
+      expect(JSON.stringify(r.db.get(t.id))).not.toContain("Explore A result")
+    },
+  )
+})
+
+test("stopping the parent cancels the entire subagent batch without follow-up turns", async () => {
+  let count = 0
+  await withFlint(
+    async () => {
+      if (++count === 1) return actions([{ name: "subagent", args: { tasks: ["First", "Second"] } }])
+      await Bun.sleep(350)
+      return readCall("late")
+    },
+    async (r) => {
+      const t = await r.begin({
+        app: "agent",
+        project: r.addProject(root).id,
+        choice: { engine: "flint", model: "fixture" },
+        access: "full",
+        prompt: "explore",
+      })
+      while (count < 3 && r.active.has(t.id)) await Bun.sleep(5)
+      expect(r.read(t.id).messages.at(-1)?.working).toHaveLength(2)
+      r.active.get(t.id)?.abort()
+      while (r.active.has(t.id)) await Bun.sleep(5)
+      const last = r.read(t.id).messages.at(-1)!
+      expect(last.status).toBe("stopped")
+      expect(last.working).toBeUndefined()
+      expect(count).toBe(3)
+    },
+  )
+})
+
+test("a per-model window passes a request beyond 32k to the provider", async () => {
+  let received = 0
+  await withFlint(
+    (body) => {
+      received = body.messages.at(-1)!.content.length
+      return streamReply({ content: "Larger input received." })
+    },
+    async (r) => {
+      r.configureBudgets({ "flint/fixture": 131072 })
+      const t = await ask(r, "x".repeat(110000), r.addProject(root).id)
+      expect(t.meter?.limit).toBe(131072)
+      expect(t.meter!.used).toBeGreaterThan(32768)
+      expect(received).toBe(110000)
+    },
+  )
+})
+
+test("workers use parent permissions and denial stops the queue", async () => {
+  let calls = 0
+  await withFlint(
+    () =>
+      ++calls === 1
+        ? actions([{ name: "subagent", args: { mode: "work", tasks: ["First", "Second"] } }])
+        : actions([{ name: "write_file", args: { path: "newfile", content: "worker text" } }]),
+    async (r) => {
+      const t = await r.begin({
+        app: "agent",
+        project: r.addProject(root).id,
+        choice: { engine: "flint", model: "fixture" },
+        access: "ask",
+        prompt: "delegate",
+      })
+      while (r.active.has(t.id) && !r.read(t.id).approval) await Bun.sleep(10)
+      const a = r.read(t.id).approval!
+      expect(a.title).toContain("Worker 1")
+      expect(a.detail).toContain("+worker text")
+      expect(r.read(t.id).messages.at(-1)?.working).toHaveLength(1)
+      r.decide(t.id, a.id, false)
+      while (r.active.has(t.id)) await Bun.sleep(5)
+      expect(calls).toBe(2)
+      expect(r.read(t.id).messages.at(-1)?.permissionDenied).toBe(true)
+      expect(existsSync(join(root, "newfile"))).toBe(false)
+    },
+  )
+})
+
 test("a missing access choice fails closed, including old read-only windows. Denying cancels the rest of a batch", async () => {
   const requests: RequestBody[] = []
   await withFlint(

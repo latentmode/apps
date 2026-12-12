@@ -32,6 +32,7 @@ import {
 } from "./context"
 import { runCLI } from "./sessions"
 import { projectTools } from "./project-tools"
+import { subagents, type ToolBudget, type WorkerMode } from "./subagents"
 import type { BrowserCall } from "./browser"
 
 export const keySlot = { service: "com.latentapps.runner", name: "openrouter" }
@@ -63,6 +64,9 @@ export function flint() {
   }
 }
 const windows = new Map<string, number>()
+export function modelWindows(ids: string[]) {
+  return Object.fromEntries(ids.filter((id) => windows.has(id)).map((id) => [id, windows.get(id)!]))
+}
 export async function localSummary(preferred?: string): Promise<SummaryTarget | undefined> {
   const models = await localModels()
   const model = preferred && models.includes(preferred) ? preferred : models[0]
@@ -94,7 +98,11 @@ async function readModels({ url, key }: ReturnType<typeof flint>) {
     }
     windows.clear()
     for (const m of body.data) {
-      const limit = m.context_length ?? m.max_model_len
+      const limit = Math.min(
+        ...[m.context_length, m.max_model_len].filter(
+          (n): n is number => !!n && Number.isSafeInteger(n) && n > 0,
+        ),
+      )
       if (limit && Number.isSafeInteger(limit) && limit > 0) windows.set(m.id, limit)
     }
     return [
@@ -107,14 +115,20 @@ async function readModels({ url, key }: ReturnType<typeof flint>) {
   }
 }
 export async function services(routerSaved: boolean): Promise<Services> {
+  const flint = await localModels()
   return {
-    flint: await localModels(),
+    flint,
+    windows: modelWindows(flint),
     router: routerSaved || !!process.env.OPENROUTER_API_KEY,
     agents: Object.fromEntries(["codex", "claude", "agy"].map((e) => [e, !!binary(e as Engine)])),
   }
 }
 export interface Run {
   thread: Thread
+  contextLimit?: number
+  worker?: WorkerMode
+  budget?: ToolBudget
+  working?: (active: string[]) => void
   browser?: BrowserCall
   project?: Project
   progress?: (meter: ContextMeter) => void
@@ -211,7 +225,8 @@ export async function run(request: Run, cast: Character[] = []) {
   // An edit uses the current manuscript, never an older, rejected model draft.
   const writing = thread.messages.at(-1)?.writing
   const agent = thread.app === "agent"
-  const limit = Math.min(contextBudget(engine), engine === "flint" ? (windows.get(id) ?? Infinity) : Infinity)
+  const limit =
+    request.contextLimit ?? contextBudget(engine, undefined, engine === "flint" ? windows.get(id) : undefined)
   const end = thread.messages.length - 2
   const memory = () => projectMemory(request.project)
   if (isCLI(engine)) {
@@ -234,9 +249,16 @@ export async function run(request: Run, cast: Character[] = []) {
       }
   const apiKey = connection.key
   if (!apiKey) throw Error("Add your OpenRouter key in Settings.")
+  const budget = request.budget ?? { remaining: 160 }
   const project =
     thread.app === "agent" && request.cwd && request.access
-      ? projectTools(request.cwd, { ...request, access: request.access, path })
+      ? projectTools(request.cwd, {
+          ...request,
+          access: request.access,
+          path,
+          budget,
+          delegate: request.worker ? undefined : subagents(request, run, budget),
+        })
       : undefined
   const model: Model<"openai-completions"> = {
     id,
@@ -325,7 +347,7 @@ export async function run(request: Run, cast: Character[] = []) {
     signal.throwIfAborted()
     let reply: AssistantMessage | undefined
     let emitted = false
-    const available = agent ? limit - contextSize(context) - 128 : model.maxTokens
+    const available = limit - contextSize(context) - 128
     if (available < 256)
       throw Error(
         "The current request and latest results exceed the working budget. Use a smaller attachment or ask for a narrower step.",

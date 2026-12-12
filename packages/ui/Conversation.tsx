@@ -26,6 +26,7 @@ import {
   Globe,
   TerminalSquare,
   Cpu,
+  Network,
   Check,
   Copy,
 } from "lucide-react"
@@ -210,7 +211,17 @@ export function Bubble({
             </ol>
           </details>
         )}
-        {busy && !line.text && !paused ? (
+        {busy && !!line.working?.length && (
+          <div className="subagents" role="status" aria-label="Active subagents">
+            {line.working.map((task) => (
+              <div key={task}>
+                <GitBranch size={13} aria-hidden />
+                {task}
+              </div>
+            ))}
+          </div>
+        )}
+        {busy && !line.text && !paused && !line.working?.length ? (
           <ChatLoader.Dots />
         ) : line.text ? (
           <Suspense fallback={<ChatLoader.Dots />}>
@@ -318,6 +329,12 @@ const taskIdeas = [
     icon: FlaskConical,
     text: "Run the project's tests and summarize any failures. Don't change the code.",
   },
+  {
+    title: "Use subagents",
+    icon: Network,
+    builtin: true,
+    text: "Use two read-only subagents in parallel. Have one trace the main entry points and the other review test coverage. Combine their findings and suggest the next step.",
+  },
 ]
 const codeIdeas = [
   { title: "Explain code", icon: BookOpen, text: "Explain how this code works." },
@@ -378,7 +395,7 @@ export function Conversation(props: ConversationProps) {
     ? sceneIdeas
     : agent
       ? hasTools
-        ? taskIdeas.filter((idea) => props.git || !idea.needsGit)
+        ? taskIdeas.filter((idea) => (props.git || !idea.needsGit) && (!idea.builtin || !cli))
         : codeIdeas
       : chatIdeas
   function set(text: string) {
@@ -638,6 +655,7 @@ export function Conversation(props: ConversationProps) {
                   {agent && project && (
                     <ContextButton
                       thread={thread}
+                      services={props.services}
                       choice={choice}
                       compacting={compacting}
                       open={() => openContext(true)}
@@ -665,6 +683,8 @@ export function Conversation(props: ConversationProps) {
           {agent && project && showContext && (
             <ContextDialog
               thread={thread}
+              services={props.services}
+              settings={props.settings}
               project={project}
               choice={choice}
               compacting={compacting}

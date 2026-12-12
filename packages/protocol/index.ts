@@ -16,7 +16,12 @@ export const accessModes = ["full", "auto", "ask"] as const
 export type Access = (typeof accessModes)[number]
 export type Approval = { id: string; title: string; detail: string }
 export type Choice = { engine: Engine; model: string }
-export type Services = { flint: string[]; router: boolean; agents: Partial<Record<Engine, boolean>> }
+export type ModelLimits = { windows?: Record<string, number>; budgets?: Record<string, number> }
+export type Services = ModelLimits & {
+  flint: string[]
+  router: boolean
+  agents: Partial<Record<Engine, boolean>>
+}
 export type Entry = { id: string; title: string; updated: number }
 export type Character = Entry & {
   kind: "character"
@@ -45,10 +50,28 @@ export type Checkpoint = {
   updated: number
 }
 export type ContextMeter = { used: number; limit: number; compacting?: boolean }
-export const contextBudget = (engine: Engine) => (isCLI(engine) ? 12000 : 32768)
+export const modelKey = ({ engine, model }: Choice) => engine + "/" + model
+export const minBudget = 4096
+export const maxBudget = 2097152
+export function contextBudget(engine: Engine, requested?: number, advertised?: number) {
+  if (isCLI(engine)) return 12000
+  const auto = advertised ? 131072 : 32768
+  return Math.min(requested ?? auto, advertised ?? maxBudget, maxBudget)
+}
+export function workingLimit(choice: Choice, services: ModelLimits) {
+  return contextBudget(
+    choice.engine,
+    services.budgets?.[modelKey(choice)],
+    choice.engine === "flint" ? services.windows?.[choice.model] : undefined,
+  )
+}
 export const compactRatio = 0.75
 export type WebSource = { title: string; url: string }
-export type ToolDetail = { kind: "patch" | "command" | "web"; body: string; sources?: WebSource[] }
+export type ToolDetail = {
+  kind: "patch" | "command" | "web" | "subagent"
+  body: string
+  sources?: WebSource[]
+}
 export type BrowserCommand = {
   id: string
   action: string
@@ -70,6 +93,7 @@ export type Line = {
   text: string
   badge?: string
   activity?: (string | ToolStep)[]
+  working?: string[]
   permissionDenied?: boolean
   status?: "running" | "stopped" | "error" | "done"
   error?: string

@@ -106,10 +106,14 @@ test("windows share Flint discovery while new turns validate model changes immed
       checks++
       if (new URL(req.url).pathname !== "/v1/models" || req.headers.get("Authorization") !== "Bearer test")
         return new Response(null, { status: 401 })
-      return Response.json({ data: [{ id }, { id }, { id: "" }, { id: " " }] })
+      return Response.json({ data: [{ id, context_length: 1048576 }, { id }, { id: "" }, { id: " " }] })
     },
   })
-  const runner = new Runner(db, async ({ text }) => text("Ready"))
+  let observedLimit: number | undefined
+  const runner = new Runner(db, async ({ text, contextLimit }) => {
+    observedLimit = contextLimit
+    text("Ready")
+  })
   const server = serve(runner, "token", ".", 0)
   const discover = async () =>
     (
@@ -123,15 +127,29 @@ test("windows share Flint discovery while new turns validate model changes immed
     process.env.FLINT_PORT = String(flint.port)
     process.env.FLINT_API_KEY = "test"
     expect(await localModels()).toEqual([id])
-    expect(await Promise.all([discover(), discover()])).toEqual([{ flint: [id] }, { flint: [id] }])
+    const snapshot = () => ({ flint: [id], windows: { [id]: 1048576 }, budgets: {} })
+    expect(await Promise.all([discover(), discover()])).toEqual([snapshot(), snapshot()])
     expect(checks).toBe(1)
     const request: Send = { ...send, choice: { engine: "flint", model: id } }
     id = "local/new"
     await expect(runner.begin(request)).rejects.toThrow("model changed")
-    expect(await discover()).toEqual({ flint: [id] })
+    expect(await discover()).toEqual(snapshot())
     request.choice.model = id
     expect((await runner.begin(request)).choice).toEqual(request.choice)
     expect(checks).toBe(3)
+    expect(observedLimit).toBe(131072)
+    runner.configureBudgets({ ["flint/" + id]: 262144, ["openrouter/" + id]: 64000 })
+    await runner.begin(request)
+    expect(observedLimit).toBe(262144)
+    runner.configureBudgets({ ["flint/" + id]: 2097152 })
+    await runner.begin(request)
+    expect(observedLimit).toBe(1048576)
+    runner.configureBudgets({ ["flint/" + id]: null })
+    await runner.begin(request)
+    expect(observedLimit).toBe(131072)
+    expect(db.budgets()).toEqual({ ["openrouter/" + id]: 64000 })
+    expect(() => runner.configureBudgets({ "flint/bad": -1 })).toThrow()
+    await Bun.sleep(5)
   } finally {
     if (oldPort === undefined) delete process.env.FLINT_PORT
     else process.env.FLINT_PORT = oldPort

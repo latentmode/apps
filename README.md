@@ -79,6 +79,12 @@ The file tools support listing, literal search, text reads, new files with paren
 
 **Shell commands run as your Mac user** starting in the selected folder. They can access paths outside the project, use the network and execute project scripts. The file tool filters do not constrain the shell. Use **Ask permission** to review commands and edits. Commands run without interactive input, with a ten-minute timeout and limited output. The built-in tools stop the turn on denial.
 
+### Subagents
+
+In Agent, select **Use subagents** or ask *Use two subagents to trace the API and review its tests in parallel, then summarize where coverage is missing.* A tool-capable Flint or project-enabled OpenRouter model can delegate up to three tasks per turn. Each subagent uses the same model, project, notes and access mode in a separate conversation. Delegation can increase OpenRouter usage.
+
+Explorers search and read files concurrently. Workers can edit files and run checks, so they run one at a time. Each gets up to 16 calls within the parent’s tool budget. They cannot delegate again or control browser tabs. Stop cancels the entire group. Expand the actions above a reply to inspect recent reports. Installed coding clients handle delegation with their own tools.
+
 ### Web and browser tools
 
 With a tool-capable Flint model, try *Find a downloadable EPUB from a publisher. Verify the link and show me the source.* When you want a local copy, name the destination file in your request. OpenRouter can use these tools when you enable project sharing for that turn. Its provider can then receive web and browser results. Installed coding clients manage their own tools.
@@ -94,7 +100,7 @@ Page JavaScript runs in the selected WebKit page and can change that page or mak
 Click the ring beside the model to see **Context**. At about 75% of the working budget, Agent summarizes earlier work, including decisions, changed files, failed checks and next steps. The current request stays intact. The full conversation remains available. To summarize a chat between turns, send `/compact` or select **Compact now**.
 
 - **Project memory** shares notes across chats in the same folder. Pin constraints or build instructions, correct learned facts, or turn off automatic updates. Check facts before relying on them and keep secrets out of notes.
-- **Flint and OpenRouter** can compact during a task. Agent budgets up to 32,768 estimated tokens, with a lower limit for smaller advertised Flint windows. A built-in task can use up to 100 tool rounds or 160 calls. At the limit Agent asks the model to report remaining work. Stop cancels the current operation.
+- **Flint and OpenRouter** can compact during a task. Use **Change context length** in the context panel or open **Settings**. The limit is shared by all three apps for that provider and model ID. It takes effect on the next request. A built-in task can use up to 100 tool rounds or 160 calls. At the limit Agent asks the model to report remaining work. Stop cancels the current operation.
 - **Codex, Claude Code and Antigravity** manage their own in-session context. Agent budgets 12,000 estimated tokens for replay between turns. Each new request starts a fresh CLI session.
 - **Summaries** use the active model for automatic Flint and OpenRouter compaction. OpenRouter can charge for these requests. Manual compaction and CLI history use local Flint. If summarization fails or Flint is unavailable for a local summary, Agent keeps a shorter extract. A summary can miss details. Ask Agent to recheck files as needed.
 
@@ -134,6 +140,8 @@ Launch any app from **Applications**. The first app starts the runner and the ot
 
 Hover over a model in the picker or its menu to see the full model ID. When you change models in Flint, open apps pick up the change within a few seconds. If a chat’s previous Flint model is unavailable, its next turn uses the first model Flint advertises. Other providers stay selected until you switch.
 
+In **Settings → Context length**, enter a token count or a shorthand like `128k`, `256k` or `1m`, and select **Save**. Clear the field to restore Auto. Auto uses up to 131,072 tokens when Flint reports a window, or 32,768 when the window is unknown. Custom values range from 4,096 to 2,097,152 tokens. Flint’s reported limit always takes precedence. Check the supported window before increasing an OpenRouter model’s budget. Longer inputs can increase memory usage, latency and hosted costs. Changing this budget leaves the model server’s own configuration and the separate output limit intact.
+
 The runner reads Flint's port and key from macOS preferences. A foreground runner also accepts `FLINT_PORT`, `FLINT_API_KEY`, and `OPENROUTER_API_KEY`. Flint and OpenRouter use Pi AI's OpenAI-compatible stream.
 
 In Agent, **Flint** uses the built-in tools with the local model. **OpenRouter** gets the conversation and attachments by default. To grant it project tools, enable sharing for that turn. This allows file excerpts, names and command results to go to the selected hosted model. Choose a model that supports function calling. The sharing checkbox resets after sending. When switching providers, earlier replies in the conversation may include code or quoted output.
@@ -157,7 +165,7 @@ The provider wiring follows the [T3 Code adapters](https://github.com/pingdotgg/
 | ⌘L | Open the built-in browser |
 | Enter / Shift-Enter | Send a message / insert a line break |
 
-Use the globe button to browse beside your work. The right pane has an ephemeral WebKit data store, separate from the app session and your regular browser. Closing a tab discards its store. Agent keeps tabs separate for each chat until you close them, remove the chat or quit the Mac app.
+Use the globe to show or hide the WebKit pane. The plus button or **⌘T** opens a tab, **⌘L** focuses the address, and **⌘W** closes the current tab when the pane is visible. Command-click a link to open it in a new tab. Use the tab strip or **⌘⇧[** and **⌘⇧]** to switch among up to eight tabs. Each tab has its own temporary data store, separate from the app session and your regular browser. Closing a tab discards its store. Agent keeps tabs separate for each chat until you close them, remove the chat or quit the Mac app.
 
 **File → Open in Default Browser** opens the current app in a tab on this Mac. The tab exchanges a single-use ticket that expires after 30 seconds and removes it from the address bar. Saved records are shared. Unsent drafts and appearance settings belong to each browser or WebKit profile.
 

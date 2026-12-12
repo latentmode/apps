@@ -10,6 +10,9 @@ import {
   uid,
   isCLI,
   names,
+  maxBudget,
+  minBudget,
+  workingLimit,
   type Item,
   type Send,
   type Story,
@@ -22,7 +25,7 @@ import {
 import { Library, started } from "./db"
 import { BrowserChannel } from "./browser"
 import { project, checkedPath, changes, hasGit } from "./projects"
-import { run, keySlot, services, localModels, localSummary } from "./providers"
+import { run, keySlot, services, localModels, localSummary, modelWindows } from "./providers"
 import { compactHistory, type Summary } from "./context"
 
 function clean(v: unknown, limit: number, required = false) {
@@ -264,6 +267,22 @@ export class Runner {
       this.active.delete(id)
     }
   }
+  configureBudgets(changes: Record<string, number | null>) {
+    if (
+      !changes ||
+      typeof changes !== "object" ||
+      Array.isArray(changes) ||
+      Object.keys(changes).length > 128
+    )
+      throw Error("Invalid model settings.")
+    for (const [key, tokens] of Object.entries(changes)) {
+      if (!/^(flint|openrouter)\/[^\x00-\x1f]{1,255}$/.test(key)) throw Error("Invalid model ID.")
+      if (tokens !== null && (!Number.isSafeInteger(tokens) || tokens < minBudget || tokens > maxBudget))
+        throw Error("Invalid context length.")
+    }
+    this.db.setBudgets(changes)
+    return this.db.budgets()
+  }
   async begin(b: Send) {
     const { app, choice, access } = b
     if (!surfaces.includes(app) || !engines.includes(choice.engine)) throw Error("Unknown request.")
@@ -368,6 +387,10 @@ export class Runner {
     void this.generate(
       {
         thread,
+        contextLimit: workingLimit(choice, {
+          budgets: this.db.budgets(),
+          windows: modelWindows([choice.model]),
+        }),
         browser:
           tools && !isCLI(choice.engine) && typeof b.browser === "string" && /^[a-f0-9-]{36}$/.test(b.browser)
             ? this.browser.connect(thread.id, b.browser, controller.signal, () => this.db.stamp(thread))
@@ -391,6 +414,10 @@ export class Runner {
           access === "full" ? Promise.resolve(true) : this.ask(thread, controller.signal, title, detail),
         text: (part) => {
           line.text += part
+          checkpoint()
+        },
+        working: (tasks) => {
+          line.working = tasks.length ? tasks : undefined
           checkpoint()
         },
         fallback: (requested, used) => {

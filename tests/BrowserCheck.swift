@@ -8,7 +8,10 @@ struct BrowserCheck {
     app.setActivationPolicy(.prohibited)
     Task { @MainActor in
       do {
-        let pane = Browser(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        let group = BrowserTabs()
+        group.changed = { [weak group] in group?.visible?.updateTabs() }
+        let pane = group.add()!
+        pane.frame = NSRect(x: 0, y: 0, width: 390, height: 600)
         let address = CommandLine.arguments[1]
         precondition(!Browser.allowed(URL(string: "http://127.0.0.1:3300/agent")!))
         pane.open(URL(string: address)!)
@@ -37,13 +40,46 @@ struct BrowserCheck {
               "await Promise.resolve(); window.counter = (window.counter||0)+1; return { count: window.counter, result: document.querySelector('p').textContent }"
           ])
         precondition(value.contains("\"count\":1"))
+        let second = group.add(URL(string: address + "?tab=2")!)!
+        _ = try await second.performAgentAction(["action": "tabs.open"])
+        precondition(group.visible === second && group.tabs.count == 2)
+        let empty = try await second.performAgentAction([
+          "action": "evaluate", "script": "typeof window.counter", "documentID": second.documentID,
+        ])
+        precondition(empty == "undefined")
+        group.move(-1)
+        precondition(group.visible === pane && group.tabs.first === pane)
+        let original = try await run("evaluate", ["script": "window.counter"])
+        precondition(original == "1")
+        group.hide()
+        precondition(group.visible == nil && group.selected === pane)
+        group.select(second)
+        group.close(pane)
+        precondition(group.visible === second && group.tabs.count == 1)
+        for _ in 1..<BrowserTabs.maximum { _ = group.add() }
+        precondition(group.add() == nil)
+        group.select(second)
+        second.frame = pane.frame
+        second.layoutSubtreeIfNeeded()
+        @MainActor func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        let strip = views(second).compactMap { $0 as? BrowserTabStrip }.first!
+        precondition(strip.frame.width > 210)
+        let buttons = views(strip).compactMap { $0 as? NSButton }
+        precondition(buttons.count == BrowserTabs.maximum * 2)
+        precondition(buttons.first!.bounds.width > 40)
+        buttons[2].performClick(nil)
+        precondition(group.selected === group.tabs[1])
+        group.close(group.selected!)
+        precondition(group.selected === group.tabs[1])
+        group.dispose()
+        precondition(group.tabs.isEmpty && group.visible == nil)
         _ = try await run("navigate", ["url": address + "?changed"])
         do {
           _ = try await run("evaluate", ["script": "1+1"])
           fatalError("Allowed a stale document")
         } catch PaneError.changed {}
         print(
-          "WebKit passed. Rendered DOM, click, fill, page JavaScript, async result, stale document and bridge isolation."
+          "WebKit passed. Multiple tabs, selection, hiding, limits, DOM, click, fill, JavaScript, stale document and bridge isolation."
         )
         exit(0)
       } catch {

@@ -15,7 +15,17 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
   private let split = NSSplitView()
   private var browser: Browser?
   private var browserSession = ""
-  private var tabs: [String: [Browser]] = [:]
+  private var tabs: [String: BrowserTabs] = [:]
+  private var browserTabs: BrowserTabs {
+    if let group = tabs[browserSession] { return group }
+    let group = BrowserTabs()
+    group.changed = { [weak self, weak group] in
+      guard let self, let group, self.tabs[self.browserSession] === group else { return }
+      self.display(group.visible)
+    }
+    tabs[browserSession] = group
+    return group
+  }
   private var content: WKWebView!
   private var process: Process?
   private let session: URLSession = {
@@ -166,7 +176,7 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
     switch data["action"] {
     case "browserForget":
       guard surface == "agent", let session = data["session"] else { return }
-      tabs.removeValue(forKey: session)?.forEach { $0.page.stopLoading() }
+      tabs.removeValue(forKey: session)?.dispose()
       if session == browserSession { display(nil) }
     case "browserSession":
       guard surface == "agent", let session = data["session"], session != browserSession else {
@@ -178,14 +188,14 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
         tabs[session] = tabs.removeValue(forKey: previous)
       }
       browserSession = session
-      display(tabs[session]?.last)
+      display(tabs[session]?.visible)
     case "theme":
       window.appearance = NSAppearance(named: data["theme"] == "dark" ? .darkAqua : .aqua)
     case "browser":
       if let link = data["url"], let url = URL(string: link) {
-        showBrowser().open(url)
-      } else if let browser {
-        browser.closeBrowser()
+        if Browser.allowed(url), browserTabs.add(url) == nil { NSSound.beep() }
+      } else if browser != nil {
+        browserTabs.hide()
       } else {
         focusAddress()
       }
@@ -218,38 +228,23 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
 
   private func display(_ pane: Browser?) {
     if browser !== pane {
+      let divider = browser?.frame.minX ?? floor(split.bounds.width * 0.56)
       browser?.removeFromSuperview()
       browser = pane
       if let pane { split.addArrangedSubview(pane) }
       split.adjustSubviews()
+      if let pane {
+        split.setPosition(divider, ofDividerAt: 0)
+        if pane.page.isHidden {
+          pane.address.selectText(nil)
+        } else {
+          window.makeFirstResponder(pane.page)
+        }
+      } else {
+        window.makeFirstResponder(content)
+      }
     }
-    guard let pane else {
-      window.makeFirstResponder(content)
-      return
-    }
-    pane.updatePicker(tabs[browserSession] ?? [])
-    split.setPosition(floor(split.bounds.width * 0.56), ofDividerAt: 0)
-  }
-  private func focus(_ pane: Browser) {
-    tabs[browserSession]?.removeAll { $0 === pane }
-    tabs[browserSession, default: []].append(pane)
-    display(pane)
-  }
-  private func showBrowser(new: Bool = false) -> Browser {
-    if !new, let browser { return browser }
-    let pane = Browser(frame: split.bounds)
-    pane.selectTab = { [weak self] id in
-      guard let self, let next = self.tabs[self.browserSession]?.first(where: { $0.tabID == id })
-      else { return }
-      self.focus(next)
-    }
-    pane.dismiss = { [weak self, weak pane] in
-      guard let self, let pane else { return }
-      self.tabs[self.browserSession]?.removeAll { $0 === pane }
-      self.display(self.tabs[self.browserSession]?.last)
-    }
-    focus(pane)
-    return pane
+    pane?.updateTabs()
   }
 
   // Only the authenticated Agent UI has this message handler. The inspected
@@ -267,7 +262,7 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
       replyHandler(nil, "This desktop chat is no longer attached.")
       return
     }
-    let group = tabs[session] ?? []
+    let group = browserTabs.tabs
     if op == "tabs.list" {
       replyHandler(
         Browser.encode(
@@ -282,12 +277,11 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
     if op == "tabs.open", let value = args["url"], let url = URL(string: value),
       Browser.allowed(url)
     {
-      guard group.count < 8 else {
+      guard let created = browserTabs.add(url) else {
         replyHandler(nil, "Close a browser tab first.")
         return
       }
-      pane = showBrowser(new: true)
-      pane.open(url)
+      pane = created
     } else {
       guard let selected = group.first(where: { $0.tabID == args["tabID"] }) else {
         replyHandler(nil, "Tab unavailable. Call tabs.list in the current chat.")
@@ -303,23 +297,23 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
         return
       }
       if op == "tabs.close" {
-        pane.closeBrowser()
+        browserTabs.close(pane)
         replyHandler("Closed", nil)
         return
       }
       if op == "tabs.focus" {
-        focus(pane)
+        browserTabs.select(pane)
         replyHandler(Browser.encode(pane.info), nil)
         return
       }
     }
     Task { @MainActor in
       do {
-        guard session == browserSession, tabs[session]?.contains(pane) == true else {
+        guard session == browserSession, tabs[session]?.tabs.contains(pane) == true else {
           throw PaneError.detached
         }
         let result = try await pane.performAgentAction(args)
-        guard session == browserSession, tabs[session]?.contains(pane) == true else {
+        guard session == browserSession, tabs[session]?.tabs.contains(pane) == true else {
           throw PaneError.detached
         }
         replyHandler(result, nil)
@@ -338,7 +332,24 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
   }
   @objc private func focusAddress() {
     guard content != nil else { return }
-    showBrowser().address.selectText(nil)
+    if let selected = browserTabs.selected {
+      browserTabs.select(selected)
+      selected.address.selectText(nil)
+    } else {
+      newBrowserTab()
+    }
+  }
+  @objc private func newBrowserTab() {
+    guard content != nil else { return }
+    if browserTabs.add() == nil { NSSound.beep() }
+  }
+  @objc private func closeTabOrWindow() {
+    if let browser { browserTabs.close(browser) } else { window.performClose(nil) }
+  }
+  @objc private func nextTab() { browserTabs.move(1) }
+  @objc private func previousTab() { browserTabs.move(-1) }
+  @objc private func toggleBrowser() {
+    if browser != nil { browserTabs.hide() } else { focusAddress() }
   }
   @objc private func command(_ sender: NSMenuItem) {
     guard let key = sender.representedObject as? String else { return }
@@ -402,8 +413,13 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
     file.addItem(
       withTitle: "Open in Default Browser", action: #selector(openInBrowser), keyEquivalent: ""
     ).target = self
+    file.addItem(withTitle: "New Browser Tab", action: #selector(newBrowserTab), keyEquivalent: "t")
+      .target = self
     file.addItem(
-      withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+      withTitle: "Close Tab or Window", action: #selector(closeTabOrWindow), keyEquivalent: "w"
+    ).target = self
+    file.addItem(
+      withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "W")
     let edit = menu("Edit")
     for (title, action, key) in [
       ("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"),
@@ -417,6 +433,13 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
     view.addItem(withTitle: "Open Location…", action: #selector(focusAddress), keyEquivalent: "l")
       .target = self
     view.addItem(withTitle: "Reload", action: #selector(reloadPage), keyEquivalent: "r").target =
+      self
+    view.addItem(
+      withTitle: "Show or Hide Browser", action: #selector(toggleBrowser), keyEquivalent: ""
+    ).target = self
+    view.addItem(withTitle: "Previous Tab", action: #selector(previousTab), keyEquivalent: "{")
+      .target = self
+    view.addItem(withTitle: "Next Tab", action: #selector(nextTab), keyEquivalent: "}").target =
       self
     let windows = menu("Window")
     windows.addItem(

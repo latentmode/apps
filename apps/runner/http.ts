@@ -2,7 +2,7 @@ import { join } from "node:path"
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto"
 import { HOST } from "../../packages/protocol"
 import { Runner, providerStatus, setKey } from "./runner"
-import { localModels } from "./providers"
+import { localModels, modelWindows } from "./providers"
 
 function equal(x: string, y: string) {
   const a = Buffer.from(x),
@@ -75,12 +75,19 @@ export function serve(runner: Runner, token: string, dist: string, port: number)
             return json({ key })
           }
           case "/api/state":
-            return json({ items: runner.items(data.app), services: await providerStatus() })
-          case "/api/models":
-            if (data?.localOnly === true) return json({ flint: await localModels(true) })
-            return json(await providerStatus())
+            return json({
+              items: runner.items(data.app),
+              services: { ...(await providerStatus()), budgets: runner.db.budgets() },
+            })
+          case "/api/models": {
+            const flint = data?.localOnly === true ? await localModels(true) : undefined
+            const providers = flint ? { flint, windows: modelWindows(flint) } : await providerStatus()
+            return json({ ...providers, budgets: runner.db.budgets() })
+          }
+          case "/api/model-budgets":
+            return json(runner.configureBudgets(data.changes))
           case "/api/router":
-            return json(await setKey(data.key))
+            return json({ ...(await setKey(data.key)), budgets: runner.db.budgets() })
           case "/api/send":
             return json(await runner.begin(data))
           case "/api/poll":

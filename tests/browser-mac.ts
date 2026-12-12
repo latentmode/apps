@@ -7,6 +7,7 @@ const compile = Bun.spawnSync(
     "-swift-version",
     "5",
     "native/Browser.swift",
+    "native/BrowserTabs.swift",
     "native/AgentBrowser.swift",
     "tests/BrowserCheck.swift",
     "-o",

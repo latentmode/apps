@@ -171,12 +171,16 @@ function codex(r: Run, prompt: string, write: Write): Client {
           r.fallback?.(configured, fallback.id)
           startTurn(fallback.id)
         } else startTurn()
+      } else if (threadId && p?.threadId && p.threadId !== threadId) {
+        // Child notifications must never append to, or finish, the parent reply.
+        return false
       } else if (method === "item/agentMessage/delta") {
         if (p.delta) {
           streamed.add(p.itemId)
           append(p.itemId, p.delta)
         }
       } else if (method === "item/started") {
+        if (p.item.type === "collabAgentToolCall") r.activity("Codex subagent · " + p.item.tool)
         if (p.item.type === "commandExecution") r.activity("Running a command")
         if (p.item.type === "fileChange") files.set(p.item.id, detail(p.item.changes))
       } else if (method === "item/completed") {
@@ -220,12 +224,15 @@ function claude(r: Run, prompt: string, write: Write): Client {
           type: "control_response",
           response: { subtype: "success", request_id: e.request_id, response },
         })
+      } else if (e.parent_tool_use_id) {
+        return false
       } else if (e.type === "stream_event" && e.event?.delta?.type === "text_delta") {
         r.text((emitted && !partial ? "\n\n" : "") + e.event.delta.text)
         partial = emitted = true
       } else if (e.type === "assistant") {
         for (const block of e.message?.content || []) {
-          if (block.type === "tool_use") r.activity(String(block.name))
+          if (block.type === "tool_use")
+            r.activity(["Agent", "Task"].includes(block.name) ? "Claude subagent" : String(block.name))
           if (block.type === "text" && !partial && block.text) {
             r.text((emitted ? "\n\n" : "") + block.text)
             emitted = true

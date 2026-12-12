@@ -233,6 +233,21 @@
 .agent .log li + li {
   margin-top: 3px;
 }
+.subagents {
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--ghost);
+  overflow-wrap: anywhere;
+}
+.subagents > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.subagents svg {
+  color: var(--purple);
+  flex: none;
+}
 .agent .shareProject {
   display: flex;
   align-items: center;
