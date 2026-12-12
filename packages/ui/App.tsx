@@ -317,6 +317,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return
       if (e.key === "Escape") {
         if (mobile) slide(false)
         else if (!dialog && !custom) exitPreferences()

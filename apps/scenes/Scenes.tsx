@@ -6,7 +6,6 @@ import {
   PenLine,
   Plus,
   UserPlus,
-  Users,
   FileText,
   NotebookPen,
   ArrowUp,
@@ -20,6 +19,7 @@ import {
   Download,
 } from "lucide-react"
 import { Portrait } from "./Portrait"
+import { CastDrawer } from "./CastDrawer"
 import { Segment } from "@heroui-pro/react/segment"
 import { ChatLoader } from "@heroui-pro/react/chat-loader"
 import { proposedText } from "../../packages/protocol/manuscript"
@@ -229,8 +229,7 @@ export function Manuscript({
     return story
   })
   const [status, label] = useState(doc === story ? "Saved" : "Saving…")
-  const [notes, show] = useState(false),
-    [brief, write] = useState("")
+  const [brief, write] = useState("")
   const [history, showHistory] = useState(false)
   const [locked, lock] = useState(false)
   const [mode, setMode] = useState<"edit" | "continue">("edit")
@@ -469,16 +468,16 @@ export function Manuscript({
           <History />
           <span>History</span>
         </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label="Cast & notes"
-          isDisabled={!!preview || locked}
-          onPress={() => show(true)}
-        >
-          <Users />
-          <span>Cast & notes</span>
-        </Button>
+        <CastDrawer
+          characters={characters}
+          story={doc}
+          status={status}
+          disabled={!!preview || locked}
+          change={change}
+          save={save}
+          remove={remove}
+          notify={chat.notify}
+        />
         <IconButton label="Export Markdown" onPress={download}>
           <Download />
         </IconButton>
@@ -673,42 +672,6 @@ export function Manuscript({
               </Button>
             )}
             <Button onPress={() => showLegacy(false)}>Close</Button>
-          </Modal.Footer>
-        </Dialog>
-      )}
-
-      {notes && (
-        <Dialog title="Cast & continuity" close={() => show(false)}>
-          <Modal.Body>
-            {characters.map((c) => (
-              <label key={c.id} className="row">
-                <input
-                  type="checkbox"
-                  checked={doc.cast.includes(c.id)}
-                  onChange={(e) =>
-                    change({
-                      cast: e.target.checked ? [...doc.cast, c.id] : doc.cast.filter((i) => i !== c.id),
-                    })
-                  }
-                />
-                {c.title}
-              </label>
-            ))}
-            <Field
-              title="Notes"
-              rows={7}
-              limit={30000}
-              value={doc.notes}
-              set={(notes) => change({ notes })}
-              hint="Facts, tone, timeline, and details to preserve…"
-            />
-            <p className="sub">
-              These notes, the selected profiles, and your draft go to the chosen model with each writing
-              request.
-            </p>
-          </Modal.Body>
-          <Modal.Footer>
-            <Button onPress={() => show(false)}>Done</Button>
           </Modal.Footer>
         </Dialog>
       )}

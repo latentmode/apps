@@ -20,11 +20,13 @@ Start typing when the window opens, or choose **Write**, **Brainstorm**, or **Ex
 
 ## Latent Scenes
 
-Open **Latent Scenes** directly from Applications. Its library brings together stories, characters, and roleplay. Give a character a portrait or colored initials, a voice, a setting, and an opening line. Choose their name to start a new scene or **Resume** to return to your latest conversation. Stories and character conversations created in older versions of Chat appear here automatically.
+Open **Latent Scenes** directly from Applications. Its library brings together stories, characters, and roleplay. Each name generates a marble avatar. Choose one of five palettes or upload a portrait, then give your character a voice, a setting, and an opening line. Choose their name to start a new scene or **Resume** to return to your latest conversation. Stories and character conversations created in older versions of Chat appear here automatically.
 
 ![Latent Scenes showing three characters, recent roleplay, and a library of stories](docs/images/scenes.png)
 
 In a [new scene](docs/images/roleplay.png), choose another character from the heading to switch scenes. Each character keeps a separate text draft.
+
+Open [Cast & continuity](docs/images/cast.png) from a manuscript to choose characters or create one in place. Search appears when you have four or more characters. Cast changes and notes save automatically with the story. Each writing request includes the draft, selected profiles, and notes.
 
 In a manuscript, select a passage and choose **Edit** to revise it in place. Leave the selection empty to request changes across the text. Use **Continue** to add prose at the end. Review each suggestion before applying it. Changed words briefly light up in the manuscript. Export the story as Markdown at any time.
 

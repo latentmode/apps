@@ -120,42 +120,24 @@
 .openingLine .responseBody {
   gap: 2px;
 }
-.portrait,
-.portraitChoice {
-  --tint: var(--purple);
-}
 .portrait {
   --size: 38px;
   flex: none;
   width: var(--size);
   height: var(--size);
   border-radius: 50%;
-  background: color-mix(in srgb, var(--tint) 14%, var(--canvas));
+  isolation: isolate;
 }
-:is(.portrait, .portraitChoice)[data-color="Teal"] {
-  --tint: light-dark(#126b80, #7ddacc);
-}
-:is(.portrait, .portraitChoice)[data-color="Rose"] {
-  --tint: light-dark(#a83e5b, #ffa9b3);
-}
-:is(.portrait, .portraitChoice)[data-color="Blue"] {
-  --tint: light-dark(#275da3, #95bdff);
-}
-:is(.portrait, .portraitChoice)[data-color="Sage"] {
-  --tint: light-dark(#4c6d2a, #abd991);
-}
-.portrait .avatar__fallback {
+.portrait .avatar__fallback,
+.portrait .avatar__fallback svg {
+  width: 100%;
+  height: 100%;
+  display: block;
   background: transparent;
-  color: var(--tint);
-  font: 600 calc(var(--size) * 0.365)/1 var(--font-sans);
-  letter-spacing: -0.03em;
 }
 .navBtn .portrait {
-  --size: 19px;
-  margin-inline: -1.5px;
-}
-.navBtn .portrait .avatar__fallback {
-  font-size: 9px;
+  --size: 24px;
+  margin-inline: -4px;
 }
 .left .portrait,
 .startMenu .portrait {
@@ -166,7 +148,7 @@
   gap: 4px;
   align-items: center;
 }
-.choices .portrait {
+.choices > .portrait {
   --size: 44px;
   margin-right: 8px;
 }
@@ -177,15 +159,11 @@
   place-items: center;
   border-radius: 50%;
 }
-.portraitChoice::before {
-  content: "";
-  width: 16px;
-  height: 16px;
-  border-radius: inherit;
-  background: var(--tint);
+.portraitChoice .portrait {
+  --size: 18px;
 }
-.portraitChoice[aria-pressed="true"]::before {
-  outline: 2px solid var(--tint);
+.portraitChoice[aria-pressed="true"] .portrait {
+  outline: 2px solid var(--strong);
   outline-offset: 2px;
 }
 .upload {

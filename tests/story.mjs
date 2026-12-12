@@ -181,6 +181,34 @@ try {
       before,
     )
     assert.equal((await api("revisions", { id: legacy.id })).length, 2)
+    for (const title of ["Mira Vale", "Ada Finch", "Eli Mercer", "Theo Finch", "June North"]) {
+      await api("save", {
+        kind: "character",
+        id: "",
+        updated: 0,
+        title,
+        color: 0,
+        portrait: "",
+        bio: "",
+        voice: "",
+        scenario: "",
+        greeting: "",
+      })
+    }
+    await p.reload()
+    await open()
+    await btn("Cast & continuity").click()
+    const search = p.getByRole("searchbox", { name: "Search characters" })
+    const checked = (name) => p.getByRole("checkbox", { name }).isChecked()
+    await p.getByRole("group", { name: "Characters" }).getByText("Mira Vale", { exact: true }).click()
+    await search.fill("FINCH")
+    await btn("Select matches").click()
+    assert.ok((await checked("Ada Finch")) && (await checked("Theo Finch")))
+    await btn("Clear matches").click()
+    await search.fill("")
+    assert.ok(await checked("Mira Vale"))
+    assert.ok(!(await checked("Theo Finch")))
+    await btn("Done").click()
   }
   assert.deepEqual(errors, [])
   console.log("Scenes checks passed", process.env.STORY_LIVE ? "with live Flint" : "with deterministic edits")

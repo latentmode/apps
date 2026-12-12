@@ -3,7 +3,7 @@ import { Button, Modal } from "@heroui/react"
 import { Upload } from "lucide-react"
 import { Dialog, Field, type Editor } from "../../packages/ui/shared"
 import type { Character } from "../../packages/protocol"
-import { colors, Portrait } from "./Portrait"
+import { palettes, Portrait } from "./Portrait"
 
 export const blank: Character = {
   kind: "character",
@@ -122,16 +122,22 @@ export function CharacterEditor({
         <Modal.Body className="gap-4">
           <div className="choices">
             <Portrait character={c} />
-            {colors.map((color, i) => (
+            {palettes.map(({ name: color }, i) => (
               <button
                 key={i}
                 type="button"
                 className="portraitChoice"
                 data-color={color}
-                aria-label={color + " initials"}
+                aria-label={color + " marble"}
+                title={color + " marble"}
                 aria-pressed={c.color === i && !c.portrait}
-                onClick={() => edit({ portrait: "", color: i })}
-              />
+                onClick={() => {
+                  edit({ portrait: "", color: i })
+                  fail("")
+                }}
+              >
+                <Portrait character={{ title: c.title, color: i, portrait: "" }} />
+              </button>
             ))}
             <label className="upload" title="Upload portrait">
               <Upload size={15} /> <span>{c.portrait ? "Replace portrait" : "Upload portrait"}</span>

@@ -27,6 +27,7 @@
     "@react-stately/utils": "3.12.1",
     "@shikijs/langs": "4.6.1",
     "@shikijs/themes": "4.6.1",
+    "boring-avatars": "^2.0.4",
     "diff": "^9.0.0",
     "lucide-react": "0.575.0",
     "marked": "^18",

@@ -1,0 +1,197 @@
+.castCount {
+  color: var(--ghost);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.castBackdrop {
+  background: rgb(0 0 0 / 30%);
+}
+.castDrawer[data-placement="right"] {
+  --inset: clamp(16px, 5vw, 22px);
+  width: 392px;
+  max-width: 100vw;
+  min-width: 0;
+  padding: 0;
+  color: var(--strong);
+  background: var(--canvas);
+  box-shadow:
+    -8px 0 40px #0002,
+    -1px 0 var(--stroke);
+}
+.castHeader {
+  gap: 4px;
+  padding: 20px 56px 16px var(--inset);
+  border-bottom: 1px solid var(--stroke);
+}
+.castHeader .drawer__heading {
+  font-size: 18px;
+  font-weight: 590;
+  letter-spacing: -0.03em;
+}
+.castBody {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+  padding: 14px var(--inset) 16px;
+  color: var(--strong);
+}
+.castBody > section {
+  flex: none;
+  min-width: 0;
+}
+.castHeading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin-bottom: 6px;
+}
+.castHeading h3,
+.castHeading label {
+  font-size: 14px;
+  font-weight: 580;
+  letter-spacing: -0.02em;
+}
+.castHeading .meta {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  margin-right: auto;
+}
+.castHeading .ic {
+  margin-right: -6px;
+}
+.castHeading .ic svg {
+  width: 15px;
+  height: 15px;
+}
+.castBulk,
+.castCreate {
+  gap: 7px;
+  color: var(--accent);
+  padding-inline: 8px;
+  font-weight: 490;
+  font-size: 12px;
+}
+.castBulk {
+  margin-right: -8px;
+}
+.castCreate {
+  margin: 4px 0 0 -8px;
+  font-size: 13px;
+}
+.castSearch {
+  margin: 2px 0 10px;
+}
+.castSearch .search-field__group {
+  background: var(--field-color);
+  height: 34px;
+  box-shadow: none;
+  font-size: 13px;
+}
+.castSearch input {
+  flex: 1;
+  min-width: 0;
+}
+.castList {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  /* Keep complete rows visible while leaving room to edit notes. */
+  max-height: 154px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  margin: 0 -8px;
+}
+.castList .sub {
+  padding: 4px 8px;
+}
+.castOption {
+  border-radius: 11px;
+}
+@media (min-height: 760px) {
+  .castList {
+    max-height: 206px;
+  }
+}
+@media (min-height: 850px) {
+  .castList {
+    max-height: 310px;
+  }
+}
+@media (max-height: 675px) {
+  .castList {
+    max-height: 102px;
+  }
+  .castHeader {
+    padding-block: 12px;
+  }
+  .castBody {
+    gap: 6px;
+    padding-block: 8px;
+  }
+  .castBody .castNotes {
+    min-height: 0;
+  }
+  .castBody .castNotes textarea {
+    min-height: 85px;
+    flex-basis: 85px;
+  }
+}
+.castOption .checkbox__content {
+  width: 100%;
+  min-width: 0;
+  gap: 10px;
+  height: 50px;
+  padding: 6px 8px;
+  border-radius: inherit;
+}
+.castOption strong {
+  font-size: 13px;
+  font-weight: 535;
+}
+.castOption small {
+  font-weight: 400;
+}
+.castOption .portrait {
+  --size: 32px;
+}
+.castOption[data-selected] {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.castOption[data-hovered] .checkbox__content {
+  background: var(--latent-hover);
+}
+.castBody .castNotes {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  min-height: 192px;
+}
+.castNotes textarea {
+  flex: 1 0 120px;
+  min-height: 120px;
+  width: 100%;
+  padding: 12px 14px;
+  background: var(--field-color);
+  box-shadow: none;
+  font: 14px/1.55 var(--font-sans);
+  resize: none;
+}
+.castNotes textarea:focus,
+.castSearch .search-field__group:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.castNotes p {
+  margin: 10px 0 0;
+}
+.castFooter {
+  border-top: 1px solid var(--stroke);
+  justify-content: space-between;
+  margin: 0;
+  padding: 14px var(--inset);
+}
+.castFooter .button {
+  min-width: 74px;
+}
