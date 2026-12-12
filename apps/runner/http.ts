@@ -85,6 +85,8 @@ export function serve(runner: Runner, token: string, dist: string, port: number)
             return json(runner.poll(data))
           case "/api/permission":
             return json(runner.decide(data.id, data.requestId, data.allow))
+          case "/api/tool-detail":
+            return json(runner.preview(data.id))
           case "/api/stop":
             runner.active.get(data.id)?.abort()
             return json({ ok: true })

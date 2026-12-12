@@ -29,6 +29,8 @@ export type Character = Entry & {
 }
 export type Story = Entry & { kind: "story"; text: string; notes: string; cast: string[] }
 export type Project = Entry & { kind: "project"; path: string }
+export type ToolDetail = { kind: "patch" | "command"; body: string }
+export type ToolStep = { id: string; label: string; kind: ToolDetail["kind"] }
 export type Line = {
   turn?: string
   fallback?: { requested: string; used: string }
@@ -36,7 +38,7 @@ export type Line = {
   role: "user" | "assistant"
   text: string
   badge?: string
-  activity?: string[]
+  activity?: (string | ToolStep)[]
   permissionDenied?: boolean
   status?: "running" | "stopped" | "error" | "done"
   error?: string
@@ -92,6 +94,7 @@ export type Send = {
   choice: Choice
   prompt: string
   access?: Access
+  shareProject?: boolean
   excerpt?: string
   fork?: number
 }

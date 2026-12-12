@@ -2,7 +2,16 @@ import type { Writing } from "../../packages/protocol/manuscript"
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript"
 import { homedir } from "node:os"
 import type { AssistantMessage, Context, Model } from "@earendil-works/pi-ai"
-import type { Access, Character, Engine, Line, Services, Story, Thread } from "../../packages/protocol"
+import type {
+  Access,
+  Character,
+  Engine,
+  Line,
+  Services,
+  Story,
+  Thread,
+  ToolDetail,
+} from "../../packages/protocol"
 import { isCLI } from "../../packages/protocol"
 import { runCLI } from "./sessions"
 import { projectTools } from "./project-tools"
@@ -68,7 +77,7 @@ export interface Run {
   signal: AbortSignal
   text: (delta: string) => void
   fallback?: (requested: string, used: string) => void
-  activity: (text: string) => void
+  activity: (text: string, detail?: ToolDetail) => void
 }
 function writingInstructions(op?: Writing) {
   if (!op) return "Return only the requested prose unless asked for advice."
@@ -117,22 +126,61 @@ export function instructions(c?: Character, s?: Story, cast: Character[] = [], o
 export function history(lines: Line[]) {
   return lines.filter((l) => !l.error && l.status !== "stopped" && l.status !== "running" && l.text)
 }
+
+// A failed or denied turn must not replay as an unanswered request to change files.
+function agentHistory(lines: Line[]) {
+  return lines.slice(0, -1).map((line): Line => {
+    if (line.permissionDenied) return { ...line, text: line.text + "\n[Permission denied for this turn.]" }
+    if (line.error || line.status === "stopped")
+      return { ...line, text: "[Turn interrupted. Check current project state before continuing.]" }
+    return line
+  })
+}
+
+// Keep the active request intact. Trim at whole exchanges, so tool calls are
+// never separated from their results. Only the in-flight model input is trimmed.
+export function trimProjectContext(context: Context) {
+  const messages = context.messages
+  const current = messages.findLastIndex((m) => m.role === "user")
+  if (current < 0) return
+  let remaining = 48000
+  let keep = messages.length
+  for (let i = messages.length - 1; i > current; i--) {
+    const msg = messages[i]
+    remaining -= JSON.stringify(msg.content).length
+    if (msg.role !== "assistant") continue
+    if (remaining < 0 && keep < messages.length) break
+    keep = i
+  }
+  if (keep > current + 1) {
+    messages.splice(current + 1, keep - current - 1)
+    const request = messages[current]
+    const note = "\n[Older tool exchanges omitted. Changes remain on disk. Recheck files as needed.]"
+    if (request.role === "user" && typeof request.content === "string" && !request.content.endsWith(note))
+      request.content += note
+  }
+  remaining = Math.min(24000, Math.max(0, remaining))
+  for (let i = current - 1; i >= 0; i--) {
+    remaining -= JSON.stringify(messages[i].content).length
+    if (remaining < 0) {
+      const end = messages.findIndex((m, index) => index > i && m.role === "user")
+      messages.splice(0, end)
+      break
+    }
+  }
+}
 export async function run(request: Run, cast: Character[] = []) {
   const { thread, signal } = request
   const { engine, model: id } = thread.choice
   // An edit uses the current manuscript, never an older, rejected model draft.
   const writing = thread.messages.at(-1)?.writing
-  if (isCLI(engine)) {
-    // Preserve a denied or interrupted outcome instead of resurfacing the preceding request alone.
-    const turns = thread.messages.slice(0, -1).map((line): Line => {
-      if (line.permissionDenied) return { ...line, text: line.text + "\n[Permission denied for this turn.]" }
-      if (line.error || line.status === "stopped")
-        return { ...line, text: "[Turn interrupted. Check current project state before continuing.]" }
-      return line
-    })
-    return runCLI(request, turns)
-  }
-  const turns = writing ? thread.messages.slice(-2, -1) : history(thread.messages)
+  if (isCLI(engine)) return runCLI(request, agentHistory(thread.messages))
+  const turns =
+    thread.app === "agent"
+      ? agentHistory(thread.messages)
+      : writing
+        ? thread.messages.slice(-2, -1)
+        : history(thread.messages)
   const local = engine === "flint"
   const connection = local
     ? flint()
@@ -143,8 +191,8 @@ export async function run(request: Run, cast: Character[] = []) {
   const apiKey = connection.key
   if (!apiKey) throw Error("Add your OpenRouter key in Settings.")
   const project =
-    local && thread.app === "agent" && request.cwd
-      ? projectTools(request.cwd, signal, request.activity)
+    thread.app === "agent" && request.cwd && request.access
+      ? projectTools(request.cwd, { ...request, access: request.access, path })
       : undefined
   const model: Model<"openai-completions"> = {
     id,
@@ -156,7 +204,7 @@ export async function run(request: Run, cast: Character[] = []) {
     input: ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: 32768,
-    maxTokens: 4096,
+    maxTokens: project ? 8192 : 4096,
     compat: {
       supportsDeveloperRole: false,
       supportsStore: false,
@@ -191,6 +239,7 @@ export async function run(request: Run, cast: Character[] = []) {
       }
     }),
   }
+  if (project) trimProjectContext(context)
   const { stream } = await import("@earendil-works/pi-ai/api/openai-completions")
   const generate = () =>
     stream(model, normalizeContext(context), {
@@ -198,7 +247,7 @@ export async function run(request: Run, cast: Character[] = []) {
       signal,
       temperature:
         project || writing?.mode === "edit" ? 0.2 : request.story || request.character?.title ? 0.82 : 0.7,
-      maxTokens: 4096,
+      maxTokens: model.maxTokens,
       samplingParams: local
         ? { top_k: 64, top_p: 0.95, chat_template_kwargs: { enable_thinking: false } }
         : undefined,
@@ -229,14 +278,35 @@ export async function run(request: Run, cast: Character[] = []) {
       }
     }
     if (!project || !reply) return
+    if (reply.stopReason === "length")
+      throw Error("The model hit its output limit. Incomplete tool calls were skipped. Try a smaller change.")
     const calls = reply.content.filter((part) => part.type === "toolCall")
     if (!calls.length) return
     if (!context.tools || calls.length > 16)
-      throw Error("Flint exceeded the project inspection limit. Try a more specific question.")
+      throw Error("The model exceeded the tool limit. Review the changes before continuing.")
     if (emitted) request.text("\n\n")
     // Keep tool exchanges in this generation only. The thread stores the answer and activity labels.
     context.messages.push(reply)
-    for (const call of calls) context.messages.push(await project.execute(call))
-    if (round >= 4 || project.exhausted) context.tools = undefined
+    let failed = false
+    for (const call of calls) {
+      const result = await project.execute(call, failed)
+      failed ||= result.isError
+      context.messages.push(result)
+      if (project.denied) {
+        request.text("Permission denied. Stopped this turn. Earlier changes, if any, remain on disk.")
+        return
+      }
+    }
+    const priorLength = context.messages.length
+    trimProjectContext(context)
+    if (context.messages.length < priorLength) project.forgetLookups()
+    if (round >= 19 || project.exhausted) {
+      context.tools = undefined
+      context.messages.push({
+        role: "user",
+        content: "Tool budget reached. Summarize actual results and remaining work now.",
+        timestamp: Date.now(),
+      })
+    }
   }
 }

@@ -321,13 +321,20 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
     upsert(result)
     return result
   }
-  async function send(prompt: string, fork?: number, writing?: Writing, access?: Access) {
+  async function send(
+    prompt: string,
+    fork?: number,
+    writing?: Writing,
+    access?: Access,
+    shareProject?: boolean,
+  ) {
     const data: Send = {
       app: surface,
       writing,
       prompt,
       choice,
       access,
+      shareProject,
       thread: thread?.id,
       character: character?.id,
       story: story?.id,

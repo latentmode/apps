@@ -6,7 +6,7 @@ Three macOS apps, one local runner. Open any app on its own. Each has its own Do
 | --- | --- | --- |
 | <img src="native/icons/chat.png" width="32" alt=""> **[Latent Chat](#latent-chat)** | Ask questions, work with attachments, and branch conversations. | [Chat](apps/chat) |
 | <img src="native/icons/scenes.png" width="32" alt=""> **[Latent Scenes](#latent-scenes)** | Create characters, roleplay, and revise a manuscript with version history. | [Scenes](apps/scenes) |
-| <img src="native/icons/agent.png" width="32" alt=""> **[Latent Agent](#latent-agent)** | Chat about code in any project folder. Review diffs when the folder uses Git. | [Agent](apps/agent) |
+| <img src="native/icons/agent.png" width="32" alt=""> **[Latent Agent](#latent-agent)** | Explore code, implement changes, run tests and review results in any project folder. | [Agent](apps/agent) |
 
 [Install](#install) · [Connect a model](#connect-a-model) · [Build from source](#build-and-install) · [Local data](#local-data-and-network) · [Development](#development)
 
@@ -68,10 +68,16 @@ Only open folders you trust. Use the access menu beside Send to change permissio
 | Access | What happens |
 | --- | --- |
 | **Full access** (default) | The client can edit files and run commands without asking, including outside the project. Use this only with trusted projects and instructions. |
-| **Auto** | The client reviews actions using its native policy. It may ask for a decision or decline an action. Availability depends on the provider and account. |
-| **Ask permission** | Review permission requests in the conversation. Choose **Allow** or **Deny** for the pending request. The client can still perform permitted reads and other trusted operations. |
+| **Auto** | Built-in tools allow project file edits and ask before every shell command. Installed clients use their own policies. |
+| **Ask permission** | Built-in tools show a diff before each write and the command before each run. Choose **Allow** or **Deny** in the conversation. Reads can proceed. Installed clients handle their own permission rules. |
 
 The selection applies to the next request. Stop a running turn before switching access. A pending permission expires when the turn ends. Stopping a turn leaves earlier changes in place.
+
+With a tool-capable Flint model, try *Run the failing test, fix the underlying bug, then rerun the same test.* Expand **actions** in the response to see each file change and command result. These previews work in plain folders too. The local runner keeps up to 96 recent previews in memory. Restarting it clears them. The chat saves brief labels, file names and exit status.
+
+The file tools support listing, literal search, text reads, new files with parent folders, and exact replacements. Edits require a prior read and a single matching passage. If the file changes before the edit is applied, Agent asks the model to read it again. File tools skip hidden paths, common credential filenames, ignored paths, symlinks and generated directories. Other files can contain sensitive information.
+
+**Shell commands run as your Mac user** starting in the selected folder. They can access paths outside the project, use the network and execute project scripts. The file tool filters do not constrain the shell. Use **Ask permission** to review commands and edits. Commands run without interactive input, with a two-minute timeout and limited output. The built-in tools stop the turn on denial.
 
 ![Latent Agent showing a coding conversation and a Git diff in the project changes pane](docs/images/agent.png)
 
@@ -107,9 +113,7 @@ Launch any app from **Applications**. The first app starts the runner and the ot
 
 The runner reads Flint's port and key from macOS preferences. A foreground runner also accepts `FLINT_PORT`, `FLINT_API_KEY`, and `OPENROUTER_API_KEY`. Flint and OpenRouter use Pi AI's OpenAI-compatible stream.
 
-In Agent, Flint models that support tool calls can list, read and search the connected folder. Each request includes the folder name and tool definitions. File contents go to the local model on demand and stay within that turn. The chat retains the answer, which may quote files, and activity labels. Hidden paths, common credential filenames, ignored paths, symlinks and generated directories are filtered. Other files can still contain sensitive information. Connect only folders you trust.
-
-OpenRouter uses the conversation and attached text. If you switch providers, earlier replies remain part of the conversation. For edits and command execution, use a coding client.
+In Agent, **Flint** uses the built-in tools with the local model. **OpenRouter** gets the conversation and attachments by default. To grant it project tools, enable sharing for that turn. This allows file excerpts, names and command results to go to the selected hosted model. Choose a model that supports function calling. The sharing checkbox resets after sending. When switching providers, earlier replies in the conversation may include code or quoted output.
 
 Agent starts a fresh client session in the project for each request and supplies recent conversation context. It exchanges prompts and decisions over standard input and output. Clients handle sign-in, quotas, and organization policies. The access menu is hidden for text-only providers.
 

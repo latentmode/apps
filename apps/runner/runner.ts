@@ -15,6 +15,7 @@ import {
   type Story,
   type Character,
   type Thread,
+  type ToolDetail,
   type Line,
 } from "../../packages/protocol"
 import { Library, started } from "./db"
@@ -30,6 +31,12 @@ function clean(v: unknown, limit: number, required = false) {
 export class Runner {
   active = new Map<string, AbortController>()
   private live = new Map<string, Thread>()
+  // Previews stay local and out of SQLite, subsequent prompts and the streaming poll.
+  private previews = new Map<string, { thread: string; detail: ToolDetail }>()
+  preview(id: string) {
+    const entry = this.previews.get(id)
+    return entry && this.db.get(entry.thread) ? entry.detail : null
+  }
   private pending = new Map<string, { request: Approval; finish: (allow: boolean) => void }>()
   constructor(
     public db: Library,
@@ -218,8 +225,14 @@ export class Runner {
     if (app === "scenes" && ((!b.character && !b.story && !b.thread) || (b.character && b.story))) {
       throw Error("Choose a character or a story.")
     }
-    // An older window sending Plan or Build must never silently acquire full access.
-    if (isCLI(choice.engine) ? !access || !accessModes.includes(access) : access !== undefined)
+    // Old windows that offered only reads must never silently acquire write access.
+    if (
+      b.shareProject !== undefined &&
+      !(app === "agent" && choice.engine === "openrouter" && b.shareProject === true)
+    )
+      throw Error("Only enable project sharing for OpenRouter in Agent.")
+    const tools = app === "agent" && (choice.engine !== "openrouter" || b.shareProject === true)
+    if (tools ? !access || !accessModes.includes(access) : access !== undefined)
       throw Error("Choose an access mode in Latent Agent. Reload older windows first.")
     const prompt = clean(b.prompt, 140000, true).trim()
     const prev = b.thread ? this.read(b.thread) : undefined
@@ -309,8 +322,19 @@ export class Runner {
           line.fallback = { requested, used }
           checkpoint()
         },
-        activity: (msg) => {
-          line.activity = [...(line.activity || []), msg].slice(-25)
+        activity: (msg, detail) => {
+          const steps = (line.activity ??= [])
+          if (detail) {
+            const id = uid()
+            this.previews.set(id, {
+              thread: thread.id,
+              detail: { kind: detail.kind, body: detail.body.slice(0, 100000) },
+            })
+            if (this.previews.size > 96) this.previews.delete(this.previews.keys().next().value!)
+            if (detail.kind === "command" && steps.at(-1) === "Running command") steps.pop()
+            steps.push({ id, label: msg, kind: detail.kind })
+          } else steps.push(msg)
+          line.activity = steps.slice(-64)
           checkpoint()
         },
       },

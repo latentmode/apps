@@ -42,7 +42,7 @@ import {
   names,
   isCLI,
 } from "../protocol"
-import { AccessMenu, PermissionCard } from "../../apps/agent/Access"
+import { AccessMenu, PermissionCard, StepDetails } from "../../apps/agent/Access"
 import { preference, agent, IconButton, shortModel } from "./shared"
 import { PromptSuggestion } from "@heroui-pro/react/prompt-suggestion"
 import { chatIdeas } from "../../apps/chat/ideas"
@@ -165,6 +165,7 @@ export function Bubble({
   // Older replies recorded Codex model selection as an action.
   let fallback = line.fallback
   const actions = line.activity?.filter((message) => {
+    if (typeof message !== "string") return true
     const old = message.match(/^Using the account default (\S+) because (\S+) is unavailable\.$/)
     if (!old) return true
     fallback ??= { used: old[1], requested: old[2] }
@@ -181,7 +182,9 @@ export function Bubble({
             </summary>
             <ol>
               {actions.map((s, i) => (
-                <li key={i}>{s}</li>
+                <li key={typeof s === "string" ? i : s.id}>
+                  {typeof s === "string" ? s : <StepDetails step={s} />}
+                </li>
               ))}
             </ol>
           </details>
@@ -266,7 +269,13 @@ export interface ConversationProps {
   select: (v: Choice) => void
   services: Services
   routerModel: string
-  send: (text: string, fork?: number, writing?: Writing, access?: Access) => Promise<void>
+  send: (
+    text: string,
+    fork?: number,
+    writing?: Writing,
+    access?: Access,
+    shareProject?: boolean,
+  ) => Promise<void>
   decide: (id: string, allow: boolean) => Promise<void>
   stop: () => void
   notify: (s: string) => void
@@ -326,6 +335,10 @@ export function Conversation(props: ConversationProps) {
   const root = useRef<HTMLDivElement>(null)
   const upload = useRef<HTMLInputElement>(null)
   const cli = isCLI(choice.engine)
+  const hosted = agent && choice.engine === "openrouter"
+  const [share, setShare] = useState(false)
+  useEffect(() => setShare(false), [choice.engine, choice.model, project?.id])
+  const hasTools = agent && (!hosted || share)
   const ready = cli
     ? !!props.services.agents[choice.engine]
     : choice.engine === "flint"
@@ -337,11 +350,9 @@ export function Conversation(props: ConversationProps) {
   const suggestions = character
     ? sceneIdeas
     : agent
-      ? cli
+      ? hasTools
         ? taskIdeas.filter((idea) => props.git || !idea.needsGit)
-        : choice.engine === "flint"
-          ? [taskIdeas[0], ...codeIdeas.slice(1)]
-          : codeIdeas
+        : codeIdeas
       : chatIdeas
   function set(text: string) {
     update(text)
@@ -380,8 +391,10 @@ export function Conversation(props: ConversationProps) {
         brief.trim() + (attachment ? "\n\nFile: " + attachment.name + "\n" + attachment.text : ""),
         fork,
         undefined,
-        cli ? access : undefined,
+        hasTools ? access : undefined,
+        hosted && share ? true : undefined,
       )
+      setShare(false)
       set("")
       attach(undefined)
       branch(undefined)
@@ -482,12 +495,16 @@ export function Conversation(props: ConversationProps) {
               </IconButton>
             </div>
           )}
-          {agent && !cli && (
-            <div className="notice">
-              {choice.engine === "flint"
-                ? "Local project files · Read only"
-                : "Model only · Attach text or code for context. No project tools."}
-            </div>
+          {hosted && !busy && (
+            <label className="notice shareProject">
+              <input
+                type="checkbox"
+                checked={share}
+                disabled={sending}
+                onChange={(e) => setShare(e.target.checked)}
+              />
+              Enable tools and share project files and command output with OpenRouter for this turn
+            </label>
           )}
           <PromptInput
             variant="primary"
@@ -565,7 +582,9 @@ export function Conversation(props: ConversationProps) {
                   {!modelInHeading && <Models {...props} />}
                 </PromptInput.ToolbarStart>
                 <PromptInput.ToolbarEnd>
-                  {cli && <AccessMenu value={access} change={changeAccess} busy={busy || sending} />}
+                  {hasTools && (
+                    <AccessMenu builtin={!cli} value={access} change={changeAccess} busy={busy || sending} />
+                  )}
                   <Tooltip delay={450}>
                     <PromptInput.Send
                       aria-label={busy ? "Stop generating" : "Send message"}

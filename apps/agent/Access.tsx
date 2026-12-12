@@ -1,8 +1,15 @@
 import { useState } from "react"
 import { Button, Description, Dropdown, Label } from "@heroui/react"
 import { ApprovalCard } from "@heroui-pro/react/approval-card"
-import { Check, ChevronDown, ShieldCheck, ShieldQuestion, ShieldOff } from "lucide-react"
-import { accessModes, type Access, type Approval } from "../../packages/protocol"
+import { Check, ChevronDown, ChevronRight, ShieldCheck, ShieldQuestion, ShieldOff } from "lucide-react"
+import {
+  accessModes,
+  type Access,
+  type Approval,
+  type ToolDetail,
+  type ToolStep,
+} from "../../packages/protocol"
+import { api } from "../../packages/ui/shared"
 
 const options = {
   full: {
@@ -26,10 +33,12 @@ export function AccessMenu({
   value,
   change,
   busy,
+  builtin,
 }: {
   value: Access
   change: (v: Access) => void
   busy: boolean
+  builtin?: boolean
 }) {
   const { icon: Icon, label } = options[value]
   return (
@@ -61,7 +70,11 @@ export function AccessMenu({
                 <Glyph size={17} className="shrink-0" />
                 <div className="flex flex-col gap-0.5">
                   <Label>{label}</Label>
-                  <Description>{description}</Description>
+                  <Description>
+                    {builtin && id === "auto"
+                      ? "Allow project edits. Ask before every shell command."
+                      : description}
+                  </Description>
                 </div>
                 {id === value && <Check size={15} className="shrink-0" aria-hidden />}
               </Dropdown.Item>
@@ -70,6 +83,48 @@ export function AccessMenu({
         </Dropdown.Menu>
       </Dropdown.Popover>
     </Dropdown>
+  )
+}
+
+function DetailText({ body, patch }: { body: string; patch: boolean }) {
+  return (
+    <pre tabIndex={0}>
+      {patch
+        ? body.split("\n").map((row, i) => (
+            <span
+              key={i}
+              className={row.startsWith("+") ? "plus" : row.startsWith("-") ? "minus" : undefined}
+            >
+              {row}
+              {"\n"}
+            </span>
+          ))
+        : body}
+    </pre>
+  )
+}
+
+export function StepDetails({ step }: { step: ToolStep }) {
+  const [body, set] = useState<string>()
+  return (
+    <details
+      className="toolDetail"
+      onToggle={async (event) => {
+        if (!event.currentTarget.open || body !== undefined) return
+        try {
+          const detail = await api<ToolDetail | null>("tool-detail", { id: step.id })
+          set(detail?.body ?? "This preview has expired. Only recent changes and checks are kept in memory.")
+        } catch {
+          set("Could not load this preview.")
+        }
+      }}
+    >
+      <summary>
+        <ChevronRight size={12} />
+        {step.label}
+      </summary>
+      {body !== undefined ? <DetailText body={body} patch={step.kind === "patch"} /> : <span>Loading…</span>}
+    </details>
   )
 }
 
@@ -103,7 +158,12 @@ export function PermissionCard({
         <ShieldQuestion className="shrink-0" size={17} />
         <ApprovalCard.Title aria-live="polite" />
       </ApprovalCard.Header>
-      {request.detail && <pre tabIndex={0}>{request.detail}</pre>}
+      {request.detail && (
+        <DetailText
+          body={request.detail}
+          patch={request.detail.startsWith("Index: ") || request.detail.startsWith("===")}
+        />
+      )}
       {error && (
         <p role="alert" className="error">
           {error}

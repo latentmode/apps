@@ -15,8 +15,22 @@ import {serve} from "./apps/runner/http";
 import {Library} from "./apps/runner/db";
 import {Runner} from "./apps/runner/runner";
 import {run} from "./apps/runner/providers";
+if(!process.env.CHECK_FLINT) {
+  const flint=Bun.serve({hostname:"127.0.0.1",port:0,fetch:()=>Response.json({data:[{id:"fixture"}]})})
+  process.env.FLINT_PORT=String(flint.port)
+  process.env.FLINT_API_KEY="fixture"
+}
 const generate = async (r, cast) => {
   if (r.thread.app !== "agent") return run(r,cast)
+  if(r.thread.choice.engine==="flint"){
+    const body="===\\n--- a/math.py\\n+++ b/math.py\\n@@ -1,1 +1,1 @@\\n-return a - b\\n+return a + b"
+    if(await r.approve("Edit math.py?",body)){
+      r.activity("Edited math.py  +1 −1",{kind:"patch",body})
+      r.activity("Command · Exit 0",{kind:"command",body:"$ python3 check.py\\n\\nAddition tests passed\\n\\nExit 0"})
+      r.text("Fixed addition and checked the result.")
+    }
+    return
+  }
   r.fallback("unavailable","account-default")
   const ok = await r.approve("Save notes.md?", "Write a new file in this project.")
   r.text(r.access + (ok ? " allowed" : " denied"))
@@ -386,9 +400,9 @@ try {
   await opaque(".model-selector__popover")
   const modelMenu = p.locator(".model-selector__popover")
   await modelMenu.getByText("fixture", { exact: true }).click()
-  await p.getByText("Local project files · Read only").waitFor()
+  await btn("Access mode, Full access").waitFor()
   await btn("Explore project").waitFor()
-  assert.equal(await btn("Run tests").count(), 0)
+  await btn("Run tests").waitFor()
   await p.locator(".pick").click()
   await modelMenu.getByText("Codex", { exact: true }).click()
   const access = p.locator(".accessTrigger")
@@ -493,6 +507,24 @@ try {
   await p.locator(".path").waitFor()
   assert.ok((await p.locator(".path").innerText()).endsWith(folder))
   await btn("Close").click()
+  if (!process.env.CHECK_FLINT) {
+    await p.locator(".pick").click()
+    await modelMenu.getByText("fixture", { exact: true }).click()
+    await access.click()
+    await chooseAccess("Ask permission")
+    await input.fill("Fix addition and run the tests")
+    await input.press("Enter")
+    await p.getByText("Edit math.py?").waitFor()
+    await p.locator(".permissionCard .plus").filter({ hasText: "return a + b" }).waitFor()
+    await btn("Allow").click()
+    await p.getByText("Fixed addition and checked the result.").waitFor()
+    await p.locator(".log > summary").click()
+    await p.getByText(/Edited math.py/).click()
+    await p.locator(".toolDetail .minus").filter({ hasText: "return a - b" }).waitFor()
+    await p.getByText("Command · Exit 0", { exact: true }).click()
+    await p.locator(".toolDetail pre").filter({ hasText: "Addition tests passed" }).waitFor()
+    await snap("agent-local-tools")
+  }
   await p.unroute("**/api/state")
   await p.setViewportSize({ width: 400, height: 730 })
   await open("chat")
