@@ -87,6 +87,13 @@ export function serve(runner: Runner, token: string, dist: string, port: number)
             return json(runner.decide(data.id, data.requestId, data.allow))
           case "/api/tool-detail":
             return json(runner.preview(data.id))
+          case "/api/compact":
+            server.timeout(req, 120)
+            return json(await runner.compact(data.id, data.updated))
+          case "/api/project-memory":
+            return json(
+              runner.saveMemory(data.id, data.updated, data.notes, data.learned, data.pauseLearning),
+            )
           case "/api/stop":
             runner.active.get(data.id)?.abort()
             return json({ ok: true })

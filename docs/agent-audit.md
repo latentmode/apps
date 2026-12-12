@@ -1,6 +1,6 @@
 # Latent Agent audit
 
-## Tool coverage in 0.1.4
+## Tool coverage in 0.1.5
 
 Agent can complete a file edit and run tests through an installed coding client. Tool availability depends on the selected provider. This comparison covers the implementation and documented product features. A controlled comparison of task success rates is still outstanding.
 
@@ -17,7 +17,9 @@ Agent can complete a file edit and run tests through an installed coding client.
 
 ## What changed
 
-Agent sends the folder name and six tool definitions when the built-in tools are enabled. Only a tool call triggers file inspection. A turn allows up to 20 tool rounds and 32 executed calls, with a final response pass. Old exchanges drop out of the model input as the conversation grows. The runner retains the current user request and the latest tool batch. File and command results stay out of saved history except for what the assistant quotes in its response. Expand an action to load a recent patch or command preview from local memory.
+Agent sends the folder name and six tool definitions when the built-in tools are enabled. Only a tool call triggers file inspection. A turn allows up to 100 tool rounds and 160 executed calls, with a final response pass. Each command can run for ten minutes. Expand an action to load a recent patch or command preview from local memory.
+
+[Context management](../apps/runner/context.ts) summarizes earlier turns and completed tool batches near 75% of the estimated budget. The latest batch retains paired calls and results, with oversized results shortened. The current request stays intact. The checkpoint uses action labels and progress notes. The assistant can still quote file contents in its messages. The original transcript, latest checkpoint and optional project notes live in the local library. A fork or provider change starts from visible messages and any permitted project notes. Hosted turns without project sharing exclude project notes and checkpoints derived from project tools.
 
 The activity log used to occupy a column beside the answer. [Conversation](../packages/ui/Conversation.tsx) now puts expandable tool activity above the answer in the same HeroUI message body. A model substitution appears beside the reply controls. Select the model name to see the reason. This works with previously saved messages.
 
@@ -39,7 +41,7 @@ Only the response bodies of the polls are counted. Writes include the start and 
 
 - [The runner](../apps/runner/runner.ts) serves the active reply from memory. [The window](../packages/ui/App.tsx) requests the text since its last offset, plus current status and permissions. A new turn or invalid offset triggers a fresh snapshot. The original full response remains available to older windows.
 - Agent writes progress to SQLite on a 750 ms timer and saves on permission prompts, decisions and completion. An abrupt process failure can lose roughly the last 750 ms of unsaved output. Inspect the project before retrying an interrupted task because file changes can already have happened.
-- [Conversation context](../apps/runner/sessions.ts) keeps the current request intact. When older messages exceed the 40,000-character history budget, Agent retains up to 2,000 characters of the opening instruction and recent progress. It marks omitted text, denied permissions and interruptions.
+- [Conversation context](../apps/runner/sessions.ts) sends the summary and recent turns to a new CLI session. Local compaction starts at 75% of a 12,000-token replay budget. A 40,000-character secondary limit on earlier turns guards against unexpectedly long inputs. Agent marks omissions, denials and interruptions.
 
 ## Live checks
 

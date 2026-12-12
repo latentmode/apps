@@ -9,7 +9,7 @@ export async function projectCommand(
   command: string,
   path: string,
   signal: AbortSignal,
-  timeoutMs = 120_000,
+  timeoutMs = 600_000,
 ) {
   signal.throwIfAborted()
   if (realpathSync(cwd) !== cwd) throw Error("The project folder changed.")

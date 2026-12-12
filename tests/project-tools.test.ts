@@ -19,8 +19,7 @@ import { Runner } from "../apps/runner/runner"
 import { projectTools } from "../apps/runner/project-tools"
 import { projectCommand } from "../apps/runner/project-command"
 import type { Access } from "../packages/protocol"
-import { trimProjectContext } from "../apps/runner/providers"
-import type { Context } from "@earendil-works/pi-ai"
+import { compactHistory } from "../apps/runner/context"
 
 let tmp: string
 let root: string
@@ -70,6 +69,19 @@ test("OpenRouter project access requires per-turn consent and is never carried o
   const accesses: (Access | undefined)[] = []
   const r = new Runner(db, async (req) => {
     accesses.push(req.access)
+    if (req.access) {
+      req.thread.checkpoint = {
+        text: "Private tool trace",
+        count: 1,
+        engine: "openrouter",
+        toolContext: true,
+        through: 0,
+        method: "extract",
+        updated: Date.now(),
+      }
+    } else {
+      if (req.project || req.thread.checkpoint) throw Error("Unexpected project context")
+    }
     req.text("ok")
   })
   try {
@@ -86,36 +98,12 @@ test("OpenRouter project access requires per-turn consent and is never carried o
     await r.begin({ ...job, thread: t.id })
     while (r.active.has(t.id)) await Bun.sleep(5)
     expect(accesses).toEqual(["ask", undefined])
+    expect(r.read(t.id).messages.at(-1)?.text).toBe("ok")
     await expect(
       r.begin({ ...job, app: "chat", project: undefined, shareProject: true, access: "full" }),
     ).rejects.toThrow()
   } finally {
     db.close()
-  }
-})
-
-test("context trimming preserves the current request and matched calls with their results", () => {
-  const messages = [
-    { role: "user", content: "old".repeat(10000) },
-    { role: "assistant", content: [{ type: "text", text: "ok" }] },
-    { role: "user", content: "Fix the parser" },
-    ...Array.from({ length: 14 }, (_, i) => [
-      {
-        role: "assistant",
-        content: [{ type: "toolCall", name: "read_file", id: String(i), arguments: { path: i + ".ts" } }],
-      },
-      { role: "toolResult", toolCallId: String(i), content: [{ type: "text", text: "x".repeat(6000) }] },
-    ]).flat(),
-  ] as Context["messages"]
-  trimProjectContext({ messages })
-  expect(messages[0].content).toContain("Fix the parser")
-  expect(messages[0].content).toContain("omitted")
-  expect(messages.length).toBeLessThan(20)
-  expect(messages.at(-1)).toMatchObject({ role: "toolResult", toolCallId: "13" })
-  for (let i = 1; i < messages.length; i += 2) {
-    const call = messages[i]
-    if (call.role !== "assistant" || call.content[0].type !== "toolCall") throw Error("Unpaired tool result")
-    expect(messages[i + 1]).toMatchObject({ role: "toolResult", toolCallId: call.content[0].id })
   }
 })
 
@@ -533,4 +521,221 @@ test("tool loop fixes a failing check, reports patches and command results witho
       expect(r.preview(steps[2].id)).toBeNull()
     },
   )
+})
+
+function summaryReply() {
+  return Response.json({
+    choices: [
+      {
+        message: {
+          content: "Keep the parser changes and verify the build.\n[[PROJECT]]\nBuild with bun run build.",
+        },
+        finish_reason: "stop",
+      },
+    ],
+  })
+}
+test("a long task compacts complete tool batches, continues editing and runs checks beyond round 20", async () => {
+  const calls: RequestBody[] = []
+  const summaries: RequestBody[] = []
+  for (let i = 0; i < 27; i++) writeFileSync(join(root, i + ".txt"), "raw-data-" + i + " " + "x".repeat(5570))
+  await withFlint(
+    (body) => {
+      if (!body.tools) {
+        summaries.push(body)
+        return summaryReply()
+      }
+      const n = calls.length
+      calls.push(body)
+      if (n < 27) return actions([{ name: "read_file", args: { path: n + ".txt" } }])
+      if (n === 27) return actions([{ name: "write_file", args: { path: "result.txt", content: "done" } }])
+      if (n === 28) return actions([{ name: "run_command", args: { command: "grep done result.txt" } }])
+      return streamReply({ content: "Finished." })
+    },
+    async (r) => {
+      const p = r.addProject(root)
+      const job = {
+        app: "agent" as const,
+        choice: { engine: "flint" as const, model: "fixture" },
+        access: "full" as const,
+        project: p.id,
+        prompt: "Finish the parser task",
+      }
+      const first = await r.begin(job)
+      while (r.active.has(first.id)) await Bun.sleep(5)
+      const t = r.read(first.id)
+      expect(t.messages.at(-1)?.error).toBeUndefined()
+      expect(t.messages.at(-1)?.text).toBe("Finished.")
+      expect(summaries.length).toBeGreaterThanOrEqual(2)
+      expect(t.checkpoint).toMatchObject({
+        method: "model",
+        count: summaries.length,
+        through: 0,
+        toolContext: true,
+      })
+      expect(JSON.stringify(summaries)).not.toContain("raw-data-")
+      expect(calls.length).toBe(30)
+      for (const call of calls) {
+        expect(call.messages[0].content).toBe(calls[0].messages[0].content)
+        expect(call.messages.some((m) => m.content === job.prompt)).toBe(true)
+        for (const [index, msg] of call.messages.entries())
+          if (msg.role === "tool") {
+            expect(call.messages[index - 1]).toMatchObject({
+              role: "assistant",
+              tool_calls: [{ id: msg.tool_call_id }],
+            })
+          }
+      }
+      expect(calls.at(-1)!.messages.at(-1)?.content).toContain("Exit 0")
+      expect(JSON.stringify(calls.at(-1))).not.toContain("raw-data-0 ")
+      expect(JSON.stringify(calls.at(-1))).toContain("Keep the parser")
+      expect(readFileSync(join(root, "result.txt"), "utf8")).toBe("done")
+      expect(r.db.get(p.id)).toMatchObject({ learned: "Build with bun run build." })
+      expect(t.meter!.used).toBeLessThan(t.meter!.limit * 0.75)
+    },
+  )
+})
+
+test("manual summaries keep chat history, pinned and learned notes are scoped, editable and pausable", async () => {
+  const requests: RequestBody[] = []
+  await withFlint(
+    (body) => {
+      if (!body.tools) return summaryReply()
+      requests.push(body)
+      return streamReply({ content: "Work complete." })
+    },
+    async (r) => {
+      const p = r.addProject(root)
+      const t = await ask(r, "Original detail", p.id)
+      const result = await r.compact(t.id, t.updated)
+      expect(result.thread.messages).toEqual(t.messages)
+      expect(result.thread.checkpoint).toMatchObject({ method: "model", through: 2, count: 1 })
+      await expect(r.compact(t.id, result.thread.updated)).rejects.toThrow("no new")
+      expect(result.project.learned).toContain("bun run build")
+      expect(() => r.saveMemory(p.id, p.updated, "stale", "", true)).toThrow("changed")
+      const saved = r.saveMemory(p.id, result.project.updated, "Keep fixtures", "Use TypeScript", true)
+      const again = await ask(new Runner(r.db), "Next request", p.id, t.id)
+      expect(JSON.stringify(requests.at(-1))).toContain("Keep the parser")
+      expect(JSON.stringify(requests.at(-1))).not.toContain("Original detail")
+      expect((await r.compact(t.id, again.updated)).project).toEqual(saved)
+      await ask(r, "New chat", p.id)
+      expect(JSON.stringify(requests.at(-1))).toContain("Keep fixtures")
+      expect(JSON.stringify(requests.at(-1))).toContain("Use TypeScript")
+      expect(JSON.stringify(requests.at(-1))).not.toContain("Keep the parser")
+      await ask(r, "Other folder", r.addProject(join(root, "src")).id)
+      expect(JSON.stringify(requests.at(-1))).not.toContain("Keep fixtures")
+      const fork = await r.begin({
+        app: "agent",
+        project: p.id,
+        thread: t.id,
+        fork: 0,
+        choice: t.choice,
+        access: "ask",
+        prompt: "Different direction",
+      })
+      while (r.active.has(fork.id)) await Bun.sleep(5)
+      expect(r.read(fork.id).checkpoint).toBeUndefined()
+      expect(JSON.stringify(requests.at(-1))).not.toContain("Keep the parser")
+    },
+  )
+})
+
+test("earlier turns compact before generation, without a second model call after a summary failure", async () => {
+  let attempts = 0
+  const sent: RequestBody[] = []
+  await withFlint(
+    (body) => {
+      if (!body.tools) {
+        attempts++
+        return new Response("offline", { status: 503 })
+      }
+      sent.push(body)
+      return streamReply({ content: "Done" })
+    },
+    async (r) => {
+      const p = r.addProject(root)
+      const t = await ask(r, "Keep the CLI stable.\npassword=hidden-value", p.id)
+      t.messages = Array.from({ length: 12 }, (_, i) => [
+        { ...t.messages[0], text: t.messages[0].text + "\n" + String(i).repeat(3900) },
+        { ...t.messages[1], text: "Tested".repeat(650) },
+      ]).flat()
+      r.db.put(t)
+      const next = await ask(r, "Now finish", p.id, t.id)
+      expect(attempts).toBe(1)
+      expect(next.checkpoint?.method).toBe("extract")
+      expect(next.checkpoint!.through % 2).toBe(0)
+      expect(next.messages.length).toBe(26)
+      expect(next.checkpoint!.text).toContain("Keep the CLI stable")
+      expect(next.checkpoint!.text).not.toContain("hidden-value")
+      expect(sent.at(-1)!.messages.at(-1)!.content).toBe("Now finish")
+      const stop = new AbortController()
+      stop.abort()
+      await expect(compactHistory(next, 26, undefined, stop.signal)).rejects.toThrow()
+    },
+  )
+})
+
+test("a single oversized parallel read keeps all call IDs paired and bounds results", async () => {
+  const calls: RequestBody[] = []
+  const batch = Array.from({ length: 16 }, (_, n) => {
+    const path = n + ".txt"
+    writeFileSync(join(root, path), "data-".repeat(1180))
+    return { name: "read_file", args: { path } }
+  })
+  await withFlint(
+    (body) => {
+      calls.push(body)
+      return calls.length === 1 ? actions(batch) : streamReply({ content: "Reviewed." })
+    },
+    async (r) => {
+      await ask(r, "Review these files", r.addProject(root).id)
+      const results = calls[1].messages.filter((m) => m.role === "tool")
+      expect(results.map((m) => m.tool_call_id)).toEqual(batch.map((_, i) => "call" + i))
+      expect(results[0].content).toContain("Truncated for context")
+      expect(JSON.stringify(calls[1]).length).toBeLessThan(80000)
+    },
+  )
+})
+
+test("stopping manual compaction preserves the previous transcript and unlocks the next request", async () => {
+  await withFlint(
+    (body) => (body.tools ? streamReply({ content: "answer" }) : summaryReply()),
+    async (r) => {
+      const p = r.addProject(root)
+      const t = await ask(r, "Original", p.id)
+      const pending = r.compact(t.id, t.updated)
+      expect(r.active.has(t.id)).toBe(true)
+      expect(() => r.remove(t.id)).toThrow("Stop")
+      const other = r.compact(t.id, t.updated)
+      r.active.get(t.id)!.abort()
+      await expect(other).rejects.toThrow("Wait")
+      await expect(pending).rejects.toThrow()
+      expect(r.active.has(t.id)).toBe(false)
+      expect(r.read(t.id)).toEqual(t)
+      expect((await ask(r, "Follow-up", p.id, t.id)).messages).toHaveLength(4)
+    },
+  )
+})
+
+test("compacting without project sharing excludes hidden tool labels even after a provider switch", async () => {
+  const input = {
+    kind: "thread" as const,
+    id: "sample",
+    title: "Sample",
+    updated: 1,
+    app: "agent" as const,
+    choice: { engine: "openrouter" as const, model: "sample" },
+    messages: [
+      { role: "user" as const, text: "What changed?" },
+      {
+        role: "assistant" as const,
+        text: "Fixed issue.",
+        activity: [{ kind: "patch" as const, id: "1", label: "Edited private/project.txt" }],
+      },
+    ],
+  }
+  const result = await compactHistory(input, 2, undefined, new AbortController().signal)
+  expect(result.checkpoint.toolContext).toBe(false)
+  expect(result.checkpoint.text).toContain("Fixed issue")
+  expect(result.checkpoint.text).not.toContain("private/project.txt")
 })

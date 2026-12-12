@@ -40,7 +40,7 @@ const tools: Tool[] = [
   {
     name: "run_command",
     description:
-      "Run a foreground shell command from the project root, e.g. a test, typecheck or build. Returns output and exit status. Two minute timeout.",
+      "Run a foreground shell command from the project root, e.g. a test, typecheck or build. Returns output and exit status. Ten minute timeout.",
     parameters: Type.Object({ command: Type.String() }),
   },
 ]
@@ -200,7 +200,7 @@ export function projectTools(
   const { signal, activity, access } = session
   const seen = new Set<string>()
   const reads = new Map<string, string>()
-  let left = 32
+  let left = 160
   let denied = false
   let stagnant = 0
   const systemPrompt = [

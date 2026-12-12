@@ -16,11 +16,13 @@ import {
   type Character,
   type Thread,
   type ToolDetail,
+  type Project,
   type Line,
 } from "../../packages/protocol"
 import { Library, started } from "./db"
 import { project, checkedPath, changes, hasGit } from "./projects"
-import { run, keySlot, services, localModels } from "./providers"
+import { run, keySlot, services, localModels, localSummary } from "./providers"
+import { compactHistory, type Summary } from "./context"
 
 function clean(v: unknown, limit: number, required = false) {
   if (typeof v !== "string" || v.length > limit || (required && !v.trim()))
@@ -150,7 +152,7 @@ export class Runner {
   read(id: string) {
     return this.withApproval(this.live.get(id) ?? this.item(id, "thread"))
   }
-  poll({ id, turn, offset, updated }: ReplyCursor): Thread | ReplyUpdate | null {
+  poll({ id, turn, offset, updated, checkpoint }: ReplyCursor): Thread | ReplyUpdate | null {
     const t = this.live.get(id) ?? this.item(id, "thread")
     const tail = t.messages.at(-1)
     if (
@@ -167,6 +169,8 @@ export class Runner {
       kind: "update",
       id,
       updated: t.updated,
+      checkpoint: t.checkpoint?.count !== checkpoint ? t.checkpoint : undefined,
+      meter: t.meter,
       approval: this.pending.get(id)?.request,
       line: { ...tail, text: tail.text.slice(offset) },
     }
@@ -212,6 +216,50 @@ export class Runner {
   projectStatus(id: string) {
     return { git: hasGit(checkedPath(this.item(id, "project"))) }
   }
+  saveMemory(id: string, updated: number, notes: string, learned: string, pauseLearning: boolean) {
+    const p = this.item(id, "project")
+    if (p.updated !== updated || typeof pauseLearning !== "boolean")
+      throw Error("Project notes changed. Reopen Context before saving.")
+    return this.db.put({
+      ...p,
+      notes: clean(notes, 3000).trim(),
+      learned: clean(learned, 1600).trim(),
+      pauseLearning,
+    })
+  }
+  private remember(p: Project | undefined, result: Summary) {
+    if (!p || !result.learned || p.pauseLearning) return
+    const current = this.item(p.id, "project")
+    if (current.updated !== p.updated || current.learned === result.learned) return
+    Object.assign(p, this.db.put({ ...current, learned: result.learned }))
+  }
+  async compact(id: string, updated: number) {
+    const t = this.item(id, "thread")
+    if (t.app !== "agent" || !t.project) throw Error("Choose an Agent conversation.")
+    if (this.active.has(id) || started(t) || t.updated !== updated)
+      throw Error("Wait for the latest reply before compacting.")
+    if ((t.checkpoint?.through ?? 0) >= t.messages.length)
+      throw Error("There are no new messages to compact.")
+    const p = this.item(t.project, "project")
+    const controller = new AbortController()
+    this.active.set(id, controller)
+    try {
+      const result = await compactHistory(
+        t,
+        t.messages.length,
+        await localSummary(t.choice.engine === "flint" ? t.choice.model : undefined),
+        controller.signal,
+        t.choice.engine === "openrouter" ? undefined : p,
+      )
+      controller.signal.throwIfAborted()
+      if (t.choice.engine !== "openrouter") this.remember(p, result)
+      t.checkpoint = result.checkpoint
+      t.meter = undefined
+      return { thread: this.db.put(t), project: this.item(p.id, "project") }
+    } finally {
+      this.active.delete(id)
+    }
+  }
   async begin(b: Send) {
     const { app, choice, access } = b
     if (!surfaces.includes(app) || !engines.includes(choice.engine)) throw Error("Unknown request.")
@@ -244,7 +292,7 @@ export class Runner {
         prev.character !== b.character)
     )
       throw Error("This conversation has different context.")
-    if (prev && started(prev)) throw Error("Already responding.")
+    if (prev && (started(prev) || this.active.has(prev.id))) throw Error("Already responding or compacting.")
     const p = app === "agent" ? this.item(b.project || "", "project") : undefined
     const cwd = p ? checkedPath(p) : undefined
     const character = b.character ? this.item(b.character, "character") : undefined
@@ -261,6 +309,13 @@ export class Runner {
       messages.splice(b.fork)
     }
     const same = prev && b.fork == null
+    // Never move hidden tool context between providers or across a fork.
+    const checkpointState =
+      same &&
+      prev.checkpoint?.engine === choice.engine &&
+      !(choice.engine === "openrouter" && !tools && prev.checkpoint.toolContext)
+        ? prev.checkpoint
+        : undefined
     const line: Line = {
       turn: app === "agent" ? uid() : undefined,
       writing,
@@ -277,6 +332,7 @@ export class Runner {
       kind: "thread",
       app,
       choice,
+      checkpoint: checkpointState,
       messages,
       project: p?.id,
       story: story?.id,
@@ -308,6 +364,16 @@ export class Runner {
       {
         thread,
         cwd,
+        project: tools ? p : undefined,
+        progress: (meter) => {
+          thread.meter = meter
+          checkpoint()
+        },
+        compacted: (result) => {
+          thread.checkpoint = result.checkpoint
+          this.remember(tools ? p : undefined, result)
+          this.db.put(thread)
+        },
         story,
         character,
         signal: controller.signal,
@@ -350,6 +416,7 @@ export class Runner {
         line.error = String(e.message || "Generation failed.").slice(0, 560)
       })
       .finally(() => {
+        if (thread.meter?.compacting) thread.meter = undefined
         if (controller.signal.aborted) {
           line.status = "stopped"
           line.error = "Stopped"

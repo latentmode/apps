@@ -28,7 +28,25 @@ export type Character = Entry & {
   portrait: string
 }
 export type Story = Entry & { kind: "story"; text: string; notes: string; cast: string[] }
-export type Project = Entry & { kind: "project"; path: string }
+export type Project = Entry & {
+  kind: "project"
+  path: string
+  notes?: string
+  learned?: string
+  pauseLearning?: boolean
+}
+export type Checkpoint = {
+  text: string
+  through: number
+  count: number
+  method: "model" | "extract"
+  engine: Engine
+  toolContext: boolean
+  updated: number
+}
+export type ContextMeter = { used: number; limit: number; compacting?: boolean }
+export const contextBudget = (engine: Engine) => (isCLI(engine) ? 12000 : 32768)
+export const compactRatio = 0.75
 export type ToolDetail = { kind: "patch" | "command"; body: string }
 export type ToolStep = { id: string; label: string; kind: ToolDetail["kind"] }
 export type Line = {
@@ -52,20 +70,36 @@ export type Thread = Entry & {
   story?: string
   messages: Line[]
   choice: Choice
+  checkpoint?: Checkpoint
+  meter?: ContextMeter
 }
 // The active reply is append-only. A new turn gets a fresh ID, even on the same thread.
-export type ReplyCursor = { id: string; updated?: number; turn?: string; offset?: number }
+export type ReplyCursor = {
+  id: string
+  updated?: number
+  turn?: string
+  offset?: number
+  checkpoint?: number
+}
 export type ReplyUpdate = {
   kind: "update"
   id: string
   updated: number
   approval?: Approval
   line: Line
+  checkpoint?: Checkpoint
+  meter?: ContextMeter
 }
 export function cursor(t: Thread): ReplyCursor {
   const last = t.messages.at(-1)
   return last?.turn
-    ? { id: t.id, updated: t.updated, turn: last.turn, offset: last.text.length }
+    ? {
+        id: t.id,
+        updated: t.updated,
+        turn: last.turn,
+        offset: last.text.length,
+        checkpoint: t.checkpoint?.count,
+      }
     : { id: t.id }
 }
 export function mergeReply(t: Thread, result: ReplyUpdate | Thread): Thread {
@@ -79,6 +113,8 @@ export function mergeReply(t: Thread, result: ReplyUpdate | Thread): Thread {
     ...t,
     updated: result.updated,
     approval: result.approval,
+    checkpoint: result.checkpoint ?? t.checkpoint,
+    meter: result.meter,
     messages: [...t.messages.slice(0, -1), tail],
   }
 }

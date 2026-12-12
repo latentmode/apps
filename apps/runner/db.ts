@@ -39,6 +39,7 @@ export class Library {
       if (item.kind !== "thread") continue
       const tail = item.messages.at(-1)
       if (tail?.status === "running") {
+        if (item.meter?.compacting) item.meter = undefined
         tail.status = "stopped"
         tail.error = "The runner closed during this reply. Check the project before retrying."
         this.put(item)

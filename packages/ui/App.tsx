@@ -219,6 +219,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
             const t = mergeReply(view, update)
             views.set(id, t)
             upsert(t)
+            if (t.checkpoint?.count !== view.checkpoint?.count) void refresh()
           }),
         )
       } catch {
@@ -350,6 +351,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
     if (thread) void api("stop", { id: thread.id }).catch((e) => notice(String(e)))
   }
   const chat: ConversationProps = {
+    upsert,
     thread,
     project,
     character,

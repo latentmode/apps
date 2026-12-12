@@ -43,7 +43,8 @@ import {
   isCLI,
 } from "../protocol"
 import { AccessMenu, PermissionCard, StepDetails } from "../../apps/agent/Access"
-import { preference, agent, IconButton, shortModel } from "./shared"
+import { ContextButton, ContextDialog } from "../../apps/agent/Context"
+import { api, preference, agent, IconButton, shortModel } from "./shared"
 import { PromptSuggestion } from "@heroui-pro/react/prompt-suggestion"
 import { chatIdeas } from "../../apps/chat/ideas"
 import { LatentMark } from "./Artwork"
@@ -258,6 +259,7 @@ export function Bubble({
 }
 
 export interface ConversationProps {
+  upsert: (item: Project | Thread) => void
   thread?: Thread
   project?: Project
   heading?: ReactNode
@@ -330,6 +332,8 @@ export function Conversation(props: ConversationProps) {
   }
   const [fork, branch] = useState<number>()
   const [sending, wait] = useState(false)
+  const [showContext, openContext] = useState(false)
+  const [compacting, setCompacting] = useState(false)
   const [error, fail] = useState("")
   const busy = thread?.messages.at(-1)?.status === "running"
   const root = useRef<HTMLDivElement>(null)
@@ -374,8 +378,35 @@ export function Conversation(props: ConversationProps) {
     branch(i)
     focus(true)
   }
+  async function compact(command = false) {
+    if (!thread || !project) return fail("Open a conversation to compact it.")
+    if (sending || busy || compacting) return
+    if (command && (attachment || fork != null)) return fail("Use /compact without a file or a branch.")
+    if ((thread.checkpoint?.through ?? 0) >= thread.messages.length) {
+      openContext(true)
+      if (command) set("")
+      return
+    }
+    setCompacting(true)
+    openContext(true)
+    fail("")
+    try {
+      const result = await api<{ thread: Thread; project: Project }>("compact", {
+        id: thread.id,
+        updated: thread.updated,
+      })
+      props.upsert(result.thread)
+      props.upsert(result.project)
+      if (command && localStorage.getItem(cache)?.trim() === "/compact") set("")
+    } catch (e) {
+      props.notify((e as Error).message)
+    } finally {
+      setCompacting(false)
+    }
+  }
   async function submit() {
-    if (sending || busy || !brief.trim()) return
+    if (sending || busy || compacting || !brief.trim()) return
+    if (agent && brief.trim() === "/compact") return compact(true)
     if (agent && !project) {
       props.openFolder()
       return
@@ -580,6 +611,14 @@ export function Conversation(props: ConversationProps) {
                     }}
                   />
                   {!modelInHeading && <Models {...props} />}
+                  {agent && project && (
+                    <ContextButton
+                      thread={thread}
+                      choice={choice}
+                      compacting={compacting}
+                      open={() => openContext(true)}
+                    />
+                  )}
                 </PromptInput.ToolbarStart>
                 <PromptInput.ToolbarEnd>
                   {hasTools && (
@@ -588,7 +627,7 @@ export function Conversation(props: ConversationProps) {
                   <Tooltip delay={450}>
                     <PromptInput.Send
                       aria-label={busy ? "Stop generating" : "Send message"}
-                      isDisabled={!busy && !brief.trim()}
+                      isDisabled={!busy && (compacting || !brief.trim())}
                       className="send"
                     >
                       {busy ? <Square size={14} /> : <ArrowUp size={19} />}
@@ -599,6 +638,19 @@ export function Conversation(props: ConversationProps) {
               </PromptInput.Toolbar>
             </PromptInput.Shell>
           </PromptInput>
+          {agent && project && showContext && (
+            <ContextDialog
+              thread={thread}
+              project={project}
+              choice={choice}
+              compacting={compacting}
+              disabled={busy || sending}
+              compact={() => void compact()}
+              stop={props.stop}
+              upsert={props.upsert}
+              close={() => openContext(false)}
+            />
+          )}
           {empty && (!agent || project) && (
             <PromptSuggestion className="startIdeas">
               <PromptSuggestion.Items className="ideas">

@@ -16,7 +16,9 @@ import {Library} from "./apps/runner/db";
 import {Runner} from "./apps/runner/runner";
 import {run} from "./apps/runner/providers";
 if(!process.env.CHECK_FLINT) {
-  const flint=Bun.serve({hostname:"127.0.0.1",port:0,fetch:()=>Response.json({data:[{id:"fixture"}]})})
+  const flint=Bun.serve({hostname:"127.0.0.1",port:0,fetch:req=>Response.json(req.method==="POST"?
+    {choices:[{message:{content:"Fixed addition in math.py. Tests passed.\\n[[PROJECT]]\\nRun python3 check.py for addition tests."},finish_reason:"stop"}]}:
+    {data:[{id:"fixture"}]})})
   process.env.FLINT_PORT=String(flint.port)
   process.env.FLINT_API_KEY="fixture"
 }
@@ -524,6 +526,24 @@ try {
     await p.getByText("Command · Exit 0", { exact: true }).click()
     await p.locator(".toolDetail pre").filter({ hasText: "Addition tests passed" }).waitFor()
     await snap("agent-local-tools")
+    await input.fill("/compact")
+    await input.press("Enter")
+    await p.locator(".contextSummary").getByText("Fixed addition in math.py. Tests passed.").waitFor()
+    await snap("agent-context")
+    await btn("Project memory").click()
+    assert.match(await p.getByRole("textbox", { name: /^Learned facts/ }).inputValue(), /python3 check.py/)
+    await p.getByLabel("Pinned notes").fill("Keep the public API stable.")
+    await snap("agent-memory")
+    await btn("Save notes").click()
+    await p.locator(".contextPanel").waitFor({ state: "hidden" })
+    assert.equal(await input.inputValue(), "")
+    await input.fill("Next task")
+    await p.getByRole("button", { name: /^Context ·/ }).click()
+    await btn("Project memory").click()
+    assert.equal(await p.getByLabel("Pinned notes").inputValue(), "Keep the public API stable.")
+    await btn("Close dialog").click()
+    assert.equal(await input.inputValue(), "Next task")
+    await p.getByText("Fixed addition and checked the result.").waitFor()
   }
   await p.unroute("**/api/state")
   await p.setViewportSize({ width: 400, height: 730 })

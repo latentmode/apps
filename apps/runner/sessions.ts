@@ -93,7 +93,7 @@ export function askProfile(root = join(homedir(), ".gemini", "antigravity-cli"))
 }
 
 // Each client owns its sign-in. Use stdio for both the prompt and tool decisions.
-export async function runCLI(r: Run, turns: Line[]) {
+export async function runCLI(r: Run, turns: Line[], context = "") {
   const engine = r.thread.choice.engine
   const bin = binary(engine)
   if (!bin || !r.cwd || !r.access) throw Error("Install this CLI and open a project first.")
@@ -113,7 +113,7 @@ export async function runCLI(r: Run, turns: Line[]) {
   const profile = engine === "agy" && r.access === "ask" ? askProfile() : undefined
   if (profile) args.push("--cli_dir_name", profile.name)
   try {
-    await exchange(r, transcript(turns), [bin, ...args], env)
+    await exchange(r, [context, transcript(turns)].filter(Boolean).join("\n\n"), [bin, ...args], env)
   } finally {
     profile?.clean()
   }

@@ -77,7 +77,18 @@ With a tool-capable Flint model, try *Run the failing test, fix the underlying b
 
 The file tools support listing, literal search, text reads, new files with parent folders, and exact replacements. Edits require a prior read and a single matching passage. If the file changes before the edit is applied, Agent asks the model to read it again. File tools skip hidden paths, common credential filenames, ignored paths, symlinks and generated directories. Other files can contain sensitive information.
 
-**Shell commands run as your Mac user** starting in the selected folder. They can access paths outside the project, use the network and execute project scripts. The file tool filters do not constrain the shell. Use **Ask permission** to review commands and edits. Commands run without interactive input, with a two-minute timeout and limited output. The built-in tools stop the turn on denial.
+**Shell commands run as your Mac user** starting in the selected folder. They can access paths outside the project, use the network and execute project scripts. The file tool filters do not constrain the shell. Use **Ask permission** to review commands and edits. Commands run without interactive input, with a ten-minute timeout and limited output. The built-in tools stop the turn on denial.
+
+### Long coding tasks
+
+Click the ring beside the model to see **Context**. At about 75% of the working budget, Agent summarizes earlier work, including decisions, changed files, failed checks and next steps. The current request stays intact. The full conversation remains available. To summarize a chat between turns, send `/compact` or select **Compact now**.
+
+- **Project memory** shares notes across chats in the same folder. Pin constraints or build instructions, correct learned facts, or turn off automatic updates. Check facts before relying on them and keep secrets out of notes.
+- **Flint and OpenRouter** can compact during a task. Agent budgets up to 32,768 estimated tokens, with a lower limit for smaller advertised Flint windows. A built-in task can use up to 100 tool rounds or 160 calls. At the limit Agent asks the model to report remaining work. Stop cancels the current operation.
+- **Codex, Claude Code and Antigravity** manage their own in-session context. Agent budgets 12,000 estimated tokens for replay between turns. Each new request starts a fresh CLI session.
+- **Summaries** use the active model for automatic Flint and OpenRouter compaction. OpenRouter can charge for these requests. Manual compaction and CLI history use local Flint. If summarization fails or Flint is unavailable for a local summary, Agent keeps a shorter extract. A summary can miss details. Ask Agent to recheck files as needed.
+
+Keep the Mac awake and the runner active. After a restart, reopen the chat and ask Agent to continue. It retains the saved chat and latest checkpoint. Interrupted commands do not restart automatically.
 
 ![Latent Agent showing a coding conversation and a Git diff in the project changes pane](docs/images/agent.png)
 

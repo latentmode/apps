@@ -4,6 +4,8 @@ import { homedir } from "node:os"
 import type { AssistantMessage, Context, Model } from "@earendil-works/pi-ai"
 import type {
   Access,
+  ContextMeter,
+  Project,
   Character,
   Engine,
   Line,
@@ -12,7 +14,22 @@ import type {
   Thread,
   ToolDetail,
 } from "../../packages/protocol"
-import { isCLI } from "../../packages/protocol"
+import { contextBudget, isCLI } from "../../packages/protocol"
+import {
+  background,
+  compactHistory,
+  contextSize,
+  cutoff,
+  estimate,
+  fitResults,
+  historySize,
+  projectMemory,
+  threshold,
+  toolProgress,
+  turnText,
+  type Summary,
+  type SummaryTarget,
+} from "./context"
 import { runCLI } from "./sessions"
 import { projectTools } from "./project-tools"
 
@@ -44,6 +61,12 @@ export function flint() {
     key: process.env.FLINT_API_KEY || defaults("apiKey") || "1234",
   }
 }
+const windows = new Map<string, number>()
+export async function localSummary(preferred?: string): Promise<SummaryTarget | undefined> {
+  const models = await localModels()
+  const model = preferred && models.includes(preferred) ? preferred : models[0]
+  return model ? { ...flint(), model, local: true } : undefined
+}
 export async function localModels() {
   const { url, key } = flint()
   try {
@@ -53,7 +76,14 @@ export async function localModels() {
       signal: AbortSignal.timeout(1400),
     })
     if (!res.ok) return []
-    const body = (await res.json()) as { data: { id: string }[] }
+    const body = (await res.json()) as {
+      data: { id: string; context_length?: number; max_model_len?: number }[]
+    }
+    windows.clear()
+    for (const m of body.data) {
+      const limit = m.context_length ?? m.max_model_len
+      if (limit && Number.isSafeInteger(limit) && limit > 0) windows.set(m.id, limit)
+    }
     return body.data.map((m) => m.id).filter((m) => typeof m === "string" && m.length < 256)
   } catch {
     return []
@@ -68,6 +98,9 @@ export async function services(routerSaved: boolean): Promise<Services> {
 }
 export interface Run {
   thread: Thread
+  project?: Project
+  progress?: (meter: ContextMeter) => void
+  compacted?: (result: Summary) => void
   character?: Character
   story?: Story
   cwd?: string
@@ -127,60 +160,53 @@ export function history(lines: Line[]) {
   return lines.filter((l) => !l.error && l.status !== "stopped" && l.status !== "running" && l.text)
 }
 
-// A failed or denied turn must not replay as an unanswered request to change files.
-function agentHistory(lines: Line[]) {
-  return lines.slice(0, -1).map((line): Line => {
-    if (line.permissionDenied) return { ...line, text: line.text + "\n[Permission denied for this turn.]" }
-    if (line.error || line.status === "stopped")
-      return { ...line, text: "[Turn interrupted. Check current project state before continuing.]" }
-    return line
-  })
+function agentHistory(thread: Thread) {
+  return thread.messages
+    .slice(thread.checkpoint?.through ?? 0, -1)
+    .map((line) => ({ ...line, text: turnText(line) }))
 }
 
-// Keep the active request intact. Trim at whole exchanges, so tool calls are
-// never separated from their results. Only the in-flight model input is trimmed.
-export function trimProjectContext(context: Context) {
-  const messages = context.messages
-  const current = messages.findLastIndex((m) => m.role === "user")
-  if (current < 0) return
-  let remaining = 48000
-  let keep = messages.length
-  for (let i = messages.length - 1; i > current; i--) {
-    const msg = messages[i]
-    remaining -= JSON.stringify(msg.content).length
-    if (msg.role !== "assistant") continue
-    if (remaining < 0 && keep < messages.length) break
-    keep = i
-  }
-  if (keep > current + 1) {
-    messages.splice(current + 1, keep - current - 1)
-    const request = messages[current]
-    const note = "\n[Older tool exchanges omitted. Changes remain on disk. Recheck files as needed.]"
-    if (request.role === "user" && typeof request.content === "string" && !request.content.endsWith(note))
-      request.content += note
-  }
-  remaining = Math.min(24000, Math.max(0, remaining))
-  for (let i = current - 1; i >= 0; i--) {
-    remaining -= JSON.stringify(messages[i].content).length
-    if (remaining < 0) {
-      const end = messages.findIndex((m, index) => index > i && m.role === "user")
-      messages.splice(0, end)
-      break
-    }
-  }
+async function summarizeEarlier(
+  request: Run,
+  through: number,
+  limit: number,
+  used: number,
+  target?: SummaryTarget,
+  work = "",
+) {
+  const { thread, signal, project } = request
+  request.progress?.({ used, limit, compacting: true })
+  const result = await compactHistory(thread, through, target, signal, project, work)
+  signal.throwIfAborted()
+  thread.checkpoint = result.checkpoint
+  request.compacted?.(result)
+  request.activity(
+    result.checkpoint.method === "model"
+      ? "Summarized earlier work"
+      : "Kept a shorter extract · summary model unavailable",
+  )
 }
+
 export async function run(request: Run, cast: Character[] = []) {
   const { thread, signal } = request
   const { engine, model: id } = thread.choice
   // An edit uses the current manuscript, never an older, rejected model draft.
   const writing = thread.messages.at(-1)?.writing
-  if (isCLI(engine)) return runCLI(request, agentHistory(thread.messages))
-  const turns =
-    thread.app === "agent"
-      ? agentHistory(thread.messages)
-      : writing
-        ? thread.messages.slice(-2, -1)
-        : history(thread.messages)
+  const agent = thread.app === "agent"
+  const limit = Math.min(contextBudget(engine), engine === "flint" ? (windows.get(id) ?? Infinity) : Infinity)
+  const end = thread.messages.length - 2
+  const memory = () => projectMemory(request.project)
+  if (isCLI(engine)) {
+    const used = historySize(thread, end + 1, memory())
+    if (used >= threshold(limit) && end > (thread.checkpoint?.through ?? 0)) {
+      await summarizeEarlier(request, cutoff(thread, end, limit), limit, used, await localSummary())
+    }
+    signal.throwIfAborted()
+    request.progress?.({ used: historySize(thread, end + 1, memory()), limit })
+    await runCLI(request, agentHistory(thread), background(memory(), thread.checkpoint))
+    request.progress?.({ used: historySize(thread, thread.messages.length, memory()), limit })
+    return
+  }
   const local = engine === "flint"
   const connection = local
     ? flint()
@@ -203,8 +229,8 @@ export async function run(request: Run, cast: Character[] = []) {
     reasoning: false,
     input: ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: 32768,
-    maxTokens: project ? 8192 : 4096,
+    contextWindow: limit,
+    maxTokens: agent ? Math.min(project ? 8192 : 4096, Math.floor(limit / 4)) : 4096,
     compat: {
       supportsDeveloperRole: false,
       supportsStore: false,
@@ -212,8 +238,21 @@ export async function run(request: Run, cast: Character[] = []) {
       supportsReasoningEffort: false,
     },
   }
+  const target = { url: connection.url, key: apiKey, local, model: id }
+  const basePrompt = project?.systemPrompt ?? instructions(request.character, request.story, cast, writing)
+  const overhead = agent ? estimate(JSON.stringify([basePrompt, project?.tools])) + 110 : 0
+  if (agent) {
+    const used = historySize(thread, end + 1, memory(), overhead)
+    if (used >= threshold(limit) && end > (thread.checkpoint?.through ?? 0))
+      await summarizeEarlier(request, cutoff(thread, end, limit), limit, used, target)
+  }
+  const turns = agent
+    ? agentHistory(thread)
+    : writing
+      ? thread.messages.slice(-2, -1)
+      : history(thread.messages)
   const context: Context = {
-    systemPrompt: project?.systemPrompt ?? instructions(request.character, request.story, cast, writing),
+    systemPrompt: basePrompt,
     tools: project?.tools,
     messages: turns.map((line, i) => {
       const text =
@@ -239,15 +278,25 @@ export async function run(request: Run, cast: Character[] = []) {
       }
     }),
   }
-  if (project) trimProjectContext(context)
+  // Keep the model instructions and tool schemas stable across every pass.
+  // Put memory in historical user content, never in the system instructions.
+  const current = context.messages.at(-1)!
+  function addBackground() {
+    const notes = background(memory(), thread.checkpoint)
+    if (notes) context.messages.unshift({ role: "user", content: notes, timestamp: 0 })
+  }
+  if (agent) {
+    addBackground()
+    request.progress?.({ used: contextSize(context), limit })
+  }
   const { stream } = await import("@earendil-works/pi-ai/api/openai-completions")
-  const generate = () =>
+  const generate = (maxTokens: number) =>
     stream(model, normalizeContext(context), {
       apiKey,
       signal,
       temperature:
         project || writing?.mode === "edit" ? 0.2 : request.story || request.character?.title ? 0.82 : 0.7,
-      maxTokens: model.maxTokens,
+      maxTokens,
       samplingParams: local
         ? { top_k: 64, top_p: 0.95, chat_template_kwargs: { enable_thinking: false } }
         : undefined,
@@ -258,7 +307,12 @@ export async function run(request: Run, cast: Character[] = []) {
     signal.throwIfAborted()
     let reply: AssistantMessage | undefined
     let emitted = false
-    for await (const ev of generate()) {
+    const available = agent ? limit - contextSize(context) - 128 : model.maxTokens
+    if (available < 256)
+      throw Error(
+        "The current request and latest results exceed the working budget. Use a smaller attachment or ask for a narrower step.",
+      )
+    for await (const ev of generate(Math.min(model.maxTokens, available))) {
       if (ev.type === "done") reply = ev.message
       if (ev.type === "text_delta" && ev.delta) {
         emitted = true
@@ -277,6 +331,8 @@ export async function run(request: Run, cast: Character[] = []) {
         )
       }
     }
+    if (agent)
+      request.progress?.({ used: historySize(thread, thread.messages.length, memory(), overhead), limit })
     if (!project || !reply) return
     if (reply.stopReason === "length")
       throw Error("The model hit its output limit. Incomplete tool calls were skipped. Try a smaller change.")
@@ -286,6 +342,7 @@ export async function run(request: Run, cast: Character[] = []) {
       throw Error("The model exceeded the tool limit. Review the changes before continuing.")
     if (emitted) request.text("\n\n")
     // Keep tool exchanges in this generation only. The thread stores the answer and activity labels.
+    const batchStart = context.messages.length
     context.messages.push(reply)
     let failed = false
     for (const call of calls) {
@@ -297,10 +354,27 @@ export async function run(request: Run, cast: Character[] = []) {
         return
       }
     }
-    const priorLength = context.messages.length
-    trimProjectContext(context)
-    if (context.messages.length < priorLength) project.forgetLookups()
-    if (round >= 19 || project.exhausted) {
+    const used = Math.max(
+      contextSize(context),
+      (reply.usage?.totalTokens || 0) + estimate(JSON.stringify(context.messages.slice(batchStart + 1))),
+    )
+    const firstTool = context.messages.indexOf(current) + 1
+    if (used >= threshold(limit) && (batchStart > firstTool || end > (thread.checkpoint?.through ?? 0))) {
+      const progress = toolProgress(context.messages.slice(firstTool, batchStart))
+      const work = progress
+        ? "Ongoing request (do not treat as completed): " +
+          thread.messages[end].text.slice(0, 1800) +
+          "\n" +
+          progress
+        : ""
+      await summarizeEarlier(request, end, limit, used, target, work)
+      context.messages = [current, ...context.messages.slice(batchStart)]
+      addBackground()
+      project.forgetLookups()
+    }
+    fitResults(context, context.messages.lastIndexOf(reply) + 1, threshold(limit))
+    request.progress?.({ used: contextSize(context), limit })
+    if (round >= 99 || project.exhausted) {
       context.tools = undefined
       context.messages.push({
         role: "user",
