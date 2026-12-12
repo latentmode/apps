@@ -1,0 +1,116 @@
+import { join } from "node:path"
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto"
+import { HOST } from "../../packages/protocol"
+import { Runner, providerStatus, setKey } from "./runner"
+
+function equal(x: string, y: string) {
+  const a = Buffer.from(x),
+    b = Buffer.from(y)
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+const headers = {
+  "Content-Security-Policy":
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'",
+  "X-Frame-Options": "DENY",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "Cache-Control": "no-store",
+  "Cross-Origin-Resource-Policy": "same-origin",
+}
+const json = (data: unknown, status = 200) => Response.json(data, { headers, status })
+export function serve(runner: Runner, token: string, dist: string, port: number) {
+  const tickets = new Map<string, number>()
+  return Bun.serve({
+    hostname: HOST,
+    port,
+    development: false,
+    maxRequestBodySize: 5_000_000,
+    async fetch(req, server) {
+      const expected = HOST + ":" + server.port
+      const origin = req.headers.get("origin")
+      if (req.headers.get("host") !== expected || (origin && origin !== "http://" + expected))
+        return json({ error: "Local requests only" }, 403)
+      const path = new URL(req.url).pathname
+      if (req.method === "GET") {
+        if (path === "/health") {
+          const challenge = new URL(req.url).searchParams.get("challenge") || ""
+          if (!/^[a-zA-Z0-9-]{32,64}$/.test(challenge)) return json({ runner: "latent", version: 1 })
+          return json({
+            runner: "latent",
+            proof: createHmac("sha256", token)
+              .update("latent-launch:" + challenge)
+              .digest("hex"),
+          })
+        }
+        const name = /^\/(chat|agent|scenes)?\/?$/.test(path)
+          ? "index.html"
+          : /^\/(assets\/[\w.-]+|latent\.svg)$/.test(path)
+            ? path.slice(1)
+            : ""
+        if (name) {
+          const file = Bun.file(join(dist, name))
+          if (await file.exists())
+            return new Response(file, { headers: { ...headers, "Content-Type": file.type } })
+        }
+        return json({ error: "Not found" }, 404)
+      }
+      if (req.method === "POST" && path === "/api/redeem") {
+        const ticket = req.headers.get("authorization") || ""
+        const expires = tickets.get(ticket)
+        tickets.delete(ticket)
+        if (!expires || expires < Date.now()) return json({ error: "Reopen the browser from Latent." }, 401)
+        return json({ token })
+      }
+      if (req.method !== "POST" || !equal(req.headers.get("authorization") || "", "Bearer " + token))
+        return json({ error: "Open Latent from this Mac to reconnect." }, 401)
+      if (req.headers.get("content-type") !== "application/json") return json({ error: "JSON required" }, 415)
+      try {
+        const data = (await req.json()) as any
+        switch (path) {
+          case "/api/ticket": {
+            const key = randomBytes(32).toString("hex")
+            for (const [k, expiry] of tickets) if (expiry < Date.now()) tickets.delete(k)
+            tickets.set("Ticket " + key, Date.now() + 30000)
+            return json({ key })
+          }
+          case "/api/state":
+            return json({ items: runner.db.forApp(data.app), services: await providerStatus() })
+          case "/api/models":
+            return json(await providerStatus())
+          case "/api/router":
+            return json(await setKey(data.key))
+          case "/api/send":
+            return json(await runner.begin(data))
+          case "/api/poll":
+            return json(runner.read(data.id))
+          case "/api/stop":
+            runner.active.get(data.id)?.abort()
+            return json({ ok: true })
+          case "/api/project":
+            return json(runner.addProject(data.input, data.create === true))
+          case "/api/changes":
+            return json(await runner.review(data.id))
+          case "/api/revisions":
+            return json(runner.revisions(data.id))
+          case "/api/compare":
+            return json(runner.compare(data.id, data.version))
+          case "/api/restore":
+            return json(runner.restore(data.id, data.base, data.version))
+          case "/api/apply":
+            return json(runner.apply(data.id, data.base, data.thread, data.reply))
+          case "/api/save":
+            return json(await runner.save(data))
+          case "/api/delete":
+            runner.remove(data.id)
+            return json({ ok: true })
+          case "/api/rename":
+            return json(runner.rename(data.id, data.title))
+          default:
+            return json({ error: "Unknown action" }, 404)
+        }
+      } catch (error) {
+        return json({ error: error instanceof Error ? error.message : "Request failed" }, 400)
+      }
+    },
+  })
+}

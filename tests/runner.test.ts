@@ -1,0 +1,233 @@
+import { test, expect, afterEach, beforeEach } from "bun:test"
+import { Library } from "../apps/runner/db"
+import { Runner } from "../apps/runner/runner"
+import { serve } from "../apps/runner/http"
+import { project, changes } from "../apps/runner/projects"
+import { argsFor, transcript } from "../apps/runner/sessions"
+import { history, instructions } from "../apps/runner/providers"
+import { type Character, type Story, type Send, type Thread, uid } from "../packages/protocol"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { mkdtempSync, rmSync, statSync } from "node:fs"
+import { createHmac } from "node:crypto"
+
+let tmp: string
+let db: Library
+const char: Character = {
+  id: "",
+  kind: "character",
+  title: "Eli",
+  updated: 0,
+  portrait: "",
+  bio: "Keeper of the lighthouse",
+  color: 0,
+  scenario: "Storm",
+  voice: "Calm",
+  greeting: "Good evening",
+}
+const story: Story = {
+  id: "",
+  kind: "story",
+  title: "The lantern",
+  updated: 0,
+  cast: [],
+  notes: "Harbor",
+  text: "The ferry was late.",
+}
+const send: Send = {
+  app: "chat",
+  prompt: "Hi",
+  choice: { engine: "openrouter", model: "fixture" },
+  mode: "plan",
+}
+beforeEach(() => {
+  tmp = mkdtempSync(join(tmpdir(), "latent-test-"))
+  db = new Library(":memory:")
+})
+afterEach(() => {
+  db.close()
+  rmSync(tmp, { recursive: true, force: true })
+})
+test("loopback, host, origin, authentication, CSP and one-use browser tickets", async () => {
+  const key = "a".repeat(64),
+    server = serve(new Runner(db), key, ".", 0)
+  const url = "http://127.0.0.1:" + server.port
+  const ticket = (headers: Record<string, string> = {}) =>
+    fetch(url + "/api/ticket", {
+      method: "POST",
+      body: "{}",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + key, ...headers },
+    })
+  try {
+    expect(server.hostname).toBe("127.0.0.1")
+    expect((await fetch(url + "/scenes")).status).toBe(200)
+    expect((await fetch(url + "/scenes/other")).status).toBe(404)
+    const nonce = uid()
+    const r = await fetch(url + "/health?challenge=" + nonce)
+    expect(((await r.json()) as { proof: string }).proof).toBe(
+      createHmac("sha256", key)
+        .update("latent-launch:" + nonce)
+        .digest("hex"),
+    )
+    expect((await ticket({ Origin: "https://example.org" })).status).toBe(403)
+    expect((await ticket({ Host: "localhost:" + server.port })).status).toBe(403)
+    expect((await ticket({ Authorization: "" })).status).toBe(401)
+    expect((await ticket({ "Content-Type": "text/plain" })).status).toBe(415)
+    const page = await fetch(url + "/chat")
+    expect(page.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'")
+    expect(page.headers.has("access-control-allow-origin")).toBe(false)
+    expect((await fetch(url + "/apps/runner/main.ts")).status).toBe(404)
+    const res = await ticket({ Origin: url })
+    const { key: token } = (await res.json()) as { key: string }
+    const open = () =>
+      fetch(url + "/api/redeem", { method: "POST", headers: { Authorization: "Ticket " + token } })
+    expect((await open()).status).toBe(200)
+    expect((await open()).status).toBe(401)
+  } finally {
+    await server.stop(true)
+  }
+})
+test("characters and manuscripts survive editing, reject stale versions and detach deleted cast", async () => {
+  const runner = new Runner(db)
+  const c = (await runner.save(char)) as Character
+  const a = (await runner.save({ ...story, cast: [c.id] })) as Story
+  const saved = (await runner.save({ ...a, text: "A new paragraph." })) as Story
+  expect(instructions(undefined, saved, [c])).toContain("Keeper of the lighthouse")
+  expect(instructions(undefined, saved, [c])).toContain("A new paragraph.")
+  await expect(runner.save(a)).rejects.toThrow("another window")
+  runner.remove(c.id)
+  expect((db.get(a.id) as Story).cast).toEqual([])
+})
+test("stream updates, greetings, branching and interrupted reply recovery", async () => {
+  const runner = new Runner(db, async (r) => {
+    r.text("It ")
+    r.text("rained.")
+  })
+  const c = await runner.save(char)
+  const request: Send = { ...send, app: "scenes", character: c.id }
+  const a = await runner.begin(request)
+  await Bun.sleep(1)
+  expect(runner.read(a.id).messages.map((m) => m.text)).toEqual([char.greeting, "Hi", "It rained."])
+  const b = await runner.begin({ ...request, prompt: "Again", thread: a.id, fork: 1 })
+  await Bun.sleep(1)
+  expect(b.id).not.toBe(a.id)
+  expect(runner.read(a.id).messages[1].text).toBe("Hi")
+  expect(runner.read(b.id).messages[1].text).toBe("Again")
+  const file = join(tmp, "library.sqlite")
+  const copy = new Library(file)
+  b.messages.at(-1)!.status = "running"
+  copy.put(b)
+  copy.close()
+  const after = new Library(file)
+  try {
+    expect((after.get(b.id) as Thread).messages.at(-1)?.status).toBe("stopped")
+  } finally {
+    after.close()
+  }
+})
+test("cancel prevents duplicates and does not remove other generations", async () => {
+  const runner = new Runner(
+    db,
+    async (r) => new Promise<void>((resolve) => r.signal.addEventListener("abort", () => resolve())),
+  )
+  const t = await runner.begin(send),
+    t2 = await runner.begin(send)
+  await expect(runner.begin({ ...send, thread: t.id })).rejects.toThrow("Already responding")
+  expect(() => runner.remove(t.id)).toThrow()
+  runner.active.get(t.id)!.abort()
+  await Bun.sleep(1)
+  expect(runner.read(t.id).messages.at(-1)?.status).toBe("stopped")
+  expect(runner.active.has(t2.id)).toBe(true)
+  runner.active.get(t2.id)!.abort()
+  await Bun.sleep(1)
+})
+test("projects stay on disk, show git changes, and require explicit Build confirmation", async () => {
+  const p = project("First project", true, tmp)
+  expect(() => project("../escape", true, tmp)).toThrow()
+  expect(() => project("First project", true, tmp)).toThrow()
+  await Bun.write(join(p.path, "note.txt"), "a sentence\n")
+  Bun.spawnSync(["git", "add", "note.txt"], { cwd: p.path })
+  expect((await changes(p)).diff).toContain("+a sentence")
+  const runner = new Runner(db, async (r) => {
+    r.text(r.build ? "edits" : "answer")
+  })
+  const row = runner.addProject(p.path, false)
+  expect(runner.addProject(p.path, false).id).toBe(row.id)
+  const request: Send = {
+    ...send,
+    app: "agent",
+    project: row.id,
+    mode: "build",
+    choice: { engine: "codex", model: "" },
+  }
+  await expect(runner.begin(request)).rejects.toThrow("Confirm")
+  await expect(runner.begin({ ...request, app: "chat", confirmed: true })).rejects.toThrow()
+  await expect(runner.begin({ ...request, choice: send.choice, confirmed: true })).rejects.toThrow()
+  const t = await runner.begin({ ...request, confirmed: true })
+  await Bun.sleep(1)
+  expect(runner.read(t.id).messages.at(-1)?.text).toBe("edits")
+  runner.remove(row.id)
+  expect(db.get(t.id)).toBeUndefined()
+  expect(statSync(p.path).isDirectory()).toBe(true)
+})
+test("CLI permissions and transcript keep plan and edit modes distinct", () => {
+  expect(argsFor("codex", false)).toContain("read-only")
+  expect(argsFor("codex", true)).toContain("workspace-write")
+  expect(argsFor("claude", false)).toContain("Read,Glob,Grep")
+  expect(argsFor("claude", true)).toContain("acceptEdits")
+  expect(argsFor("agy", false)).toContain("plan")
+  expect(argsFor("agy", true)).toContain("--sandbox")
+  const lines = history([
+    { role: "user", text: "Hello" },
+    { role: "assistant", status: "error", text: "Error", error: "No model" },
+  ])
+  expect(transcript(lines, false)).toContain("Current request:\nHello")
+  expect(transcript(lines, false)).not.toContain("Error")
+})
+
+test("separate libraries retain legacy roleplay and writing threads, IDs and timestamps", async () => {
+  const runner = new Runner(db, async (r) => r.text("Still here."))
+  const character = await runner.save(char),
+    manuscript = await runner.save(story)
+  const make = (context: Partial<Thread>) =>
+    db.put<Thread>({
+      id: uid(),
+      kind: "thread",
+      app: "chat",
+      title: "Sample",
+      updated: 0,
+      choice: send.choice,
+      messages: [
+        { role: "user", text: "Hello" },
+        { role: "assistant", text: "Hi", status: "done" },
+      ],
+      ...context,
+    })
+  const chat = make({})
+  const roleplay = make({ character: character.id })
+  const edits = make({ story: manuscript.id })
+  const project = runner.addProject(tmp, false)
+  const task = make({ app: "agent", project: project.id })
+  expect(db.forApp("chat")).toEqual([chat])
+  expect(db.forApp("scenes")).toEqual([
+    character,
+    manuscript,
+    { ...roleplay, app: "scenes" },
+    { ...edits, app: "scenes" },
+  ])
+  expect(db.forApp("agent")).toEqual([project, task])
+  expect(runner.read(roleplay.id).updated).toBe(roleplay.updated)
+  await expect(runner.begin({ ...send, story: manuscript.id })).rejects.toThrow("Scenes")
+  await expect(runner.begin({ ...send, character: character.id })).rejects.toThrow("Scenes")
+  await expect(runner.begin({ ...send, app: "scenes", project: project.id })).rejects.toThrow("Agent")
+  await expect(
+    runner.begin({ ...send, app: "scenes", choice: { engine: "codex", model: "" } }),
+  ).rejects.toThrow("Agent")
+  const next = await runner.begin({ ...send, app: "scenes", thread: roleplay.id, character: character.id })
+  expect(next.id).toBe(roleplay.id)
+  expect(next.app).toBe("scenes")
+  await Bun.sleep(1)
+  runner.remove(character.id)
+  expect(db.forApp("chat")).toEqual([chat])
+  expect(runner.read(roleplay.id).app).toBe("scenes")
+})

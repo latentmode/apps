@@ -1,0 +1,257 @@
+import { proposedText, validateWriting } from "../../packages/protocol/manuscript"
+import {
+  engines,
+  surfaces,
+  uid,
+  isCLI,
+  names,
+  type Item,
+  type Send,
+  type Story,
+  type Character,
+  type Thread,
+  type Line,
+} from "../../packages/protocol"
+import { Library, started } from "./db"
+import { project, checkedPath, changes } from "./projects"
+import { run, keySlot, services, localModels } from "./providers"
+
+function clean(v: unknown, limit: number, required = false) {
+  if (typeof v !== "string" || v.length > limit || (required && !v.trim()))
+    throw Error("Provide valid text up to " + limit.toLocaleString() + " characters.")
+  return v
+}
+
+export class Runner {
+  active = new Map<string, AbortController>()
+  constructor(
+    public db: Library,
+    private generate = run,
+  ) {}
+  private item<K extends Item["kind"]>(id: string, kind: K) {
+    const row = this.db.get(id)
+    if (!row || row.kind !== kind) throw Error("Item no longer available. Refresh to reload.")
+    return row as Extract<Item, { kind: K }>
+  }
+  async save(item: Story | Character) {
+    const old = item.id ? this.item(item.id, item.kind) : null
+    if (old && item.updated !== old.updated)
+      throw Error("This was changed in another window. Copy your edits before reloading.")
+    const base = { id: old?.id || uid(), updated: 0, title: clean(item.title, 130, true).trim() }
+    if (item.kind === "story") {
+      const cast = item.cast.map((id) => this.item(id, "character").id)
+      if (
+        old?.kind === "story" &&
+        old.title === base.title &&
+        old.text === item.text &&
+        old.notes === item.notes &&
+        JSON.stringify(old.cast) === JSON.stringify(cast)
+      )
+        return old
+      return this.db.put<Story>({
+        ...base,
+        kind: "story",
+        text: clean(item.text, 800000),
+        notes: clean(item.notes, 30000),
+        cast,
+      })
+    }
+    if (item.kind !== "character") throw Error("Invalid document type.")
+    if (item.portrait && !/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(item.portrait))
+      throw Error("Choose a PNG, JPEG or WebP portrait.")
+    return this.db.put<Character>({
+      ...base,
+      kind: "character",
+      bio: clean(item.bio, 16000),
+      scenario: clean(item.scenario, 10000),
+      voice: clean(item.voice, 5000),
+      greeting: clean(item.greeting, 7000),
+      color: Number(item.color) || 0,
+      portrait: clean(item.portrait, 512000),
+    })
+  }
+  revisions(id: string) {
+    return this.db.revisions(this.item(id, "story").id)
+  }
+  compare(id: string, version: number) {
+    return this.db.compare(this.item(id, "story").id, version)
+  }
+  restore(id: string, base: number, version: number) {
+    const current = this.item(id, "story")
+    if (current.updated !== base) throw Error("The manuscript changed. Reopen history before restoring.")
+    if (version === base) throw Error("Already on this version.")
+    const { after } = this.db.compare(id, version)
+    // Deleted profiles cannot be resurrected by rolling back a manuscript.
+    after.cast = after.cast.filter((id) => this.db.get(id)?.kind === "character")
+    return this.db.put(after, "restore", String(version))
+  }
+  apply(id: string, base: number, threadId: string, reply: number) {
+    const story = this.item(id, "story")
+    const thread = this.read(threadId)
+    const last = thread.messages.at(-1)
+    if (thread.story !== story.id || thread.updated !== reply || story.updated !== base || !last?.writing)
+      throw Error("The manuscript or suggestion changed. Request a fresh edit.")
+    const text = proposedText(story, last)
+    return this.db.put({ ...story, text }, last.writing.mode, thread.messages.at(-2)?.text)
+  }
+  addProject(input: string, create: boolean) {
+    const p = project(input, create)
+    const existing = this.db.all().find((i) => i.kind === "project" && i.path === p.path)
+    return existing || this.db.put(p)
+  }
+  remove(id: string) {
+    if (this.active.has(id)) throw Error("Stop the reply before deleting.")
+    const target = this.db.get(id)
+    if (target && target.kind !== "thread") {
+      for (const r of this.db.all()) {
+        if (r.kind === "thread" && [r.project, r.story, r.character].includes(id) && this.active.has(r.id))
+          throw Error("Stop active replies first.")
+      }
+      for (const r of this.db.all()) {
+        if (r.kind === "thread" && [r.project, r.story, r.character].includes(id)) {
+          if (r.project === id) this.db.remove(r.id)
+          else
+            this.db.put({
+              ...r,
+              story: r.story === id ? undefined : r.story,
+              character: r.character === id ? undefined : r.character,
+            })
+        }
+        if (r.kind === "story" && r.cast.includes(id))
+          this.db.put({ ...r, cast: r.cast.filter((c) => c !== id) })
+      }
+    }
+    this.db.remove(id)
+  }
+  read(id: string) {
+    return this.item(id, "thread")
+  }
+  rename(id: string, title: string) {
+    if (this.active.has(id)) throw Error("Wait until the reply finishes.")
+    return this.db.put({ ...this.read(id), title: clean(title, 130, true).trim() })
+  }
+  review(id: string) {
+    return changes(this.item(id, "project"))
+  }
+  async begin(b: Send) {
+    const { app, choice, mode } = b
+    if (!surfaces.includes(app) || !engines.includes(choice.engine) || !["plan", "build"].includes(mode))
+      throw Error("Unknown request.")
+    if (!isCLI(choice.engine)) {
+      clean(choice.model, 255, true)
+      if (choice.engine === "flint" && !(await localModels()).includes(choice.model))
+        throw Error("Start Flint, load the model, and refresh the model list.")
+    }
+    if (app !== "agent" && (isCLI(choice.engine) || b.project)) throw Error("Use coding clients in Agent.")
+    if (app !== "scenes" && (b.character || b.story || b.writing)) throw Error("Open this in Latent Scenes.")
+    if (app === "scenes" && ((!b.character && !b.story && !b.thread) || (b.character && b.story))) {
+      throw Error("Choose a character or a story.")
+    }
+    if (mode === "build" && (!isCLI(choice.engine) || app !== "agent" || b.confirmed !== true))
+      throw Error("Confirm project edits first.")
+    const prompt = clean(b.prompt, 140000, true).trim()
+    const prev = b.thread ? this.read(b.thread) : undefined
+    if (
+      prev &&
+      (prev.app !== app ||
+        prev.project !== b.project ||
+        prev.story !== b.story ||
+        prev.character !== b.character)
+    )
+      throw Error("This conversation has different context.")
+    if (prev && started(prev)) throw Error("Already responding.")
+    const p = app === "agent" ? this.item(b.project || "", "project") : undefined
+    const cwd = p ? checkedPath(p) : undefined
+    const character = b.character ? this.item(b.character, "character") : undefined
+    const story = b.story ? this.item(b.story, "story") : undefined
+    if (b.writing && !story) throw Error("Choose a manuscript.")
+    const writing = story && b.writing ? validateWriting(story, b.writing) : undefined
+    const cast = story?.cast.map((id) => this.item(id, "character"))
+    const messages: Line[] = prev?.messages || []
+    if (!prev && character?.greeting)
+      messages.push({ text: character.greeting, role: "assistant", badge: character.title })
+    if (b.fork != null) {
+      if (!prev || !Number.isInteger(b.fork) || messages[b.fork]?.role !== "user")
+        throw Error("Choose a previous message to branch from.")
+      messages.splice(b.fork)
+    }
+    const same = prev && b.fork == null
+    const line: Line = {
+      writing,
+      role: "assistant",
+      badge: character?.title || names[choice.engine],
+      text: "",
+      status: "running",
+    }
+    messages.push({ role: "user", text: prompt }, line)
+    const thread: Thread = {
+      id: same ? prev.id : uid(),
+      updated: 0,
+      title: same ? prev.title : prompt.replace(/\s+/g, " ").slice(0, 62),
+      kind: "thread",
+      app,
+      choice,
+      messages,
+      project: p?.id,
+      story: story?.id,
+      character: character?.id,
+    }
+    const controller = new AbortController()
+    this.db.put(thread)
+    this.active.set(thread.id, controller)
+    let last = 0
+    const checkpoint = () => {
+      if (Date.now() - last > 100) {
+        this.db.put(thread)
+        last = Date.now()
+      }
+    }
+    void this.generate(
+      {
+        thread,
+        cwd,
+        story,
+        character,
+        signal: controller.signal,
+        build: mode === "build",
+        text: (part) => {
+          line.text += part
+          checkpoint()
+        },
+        activity: (msg) => {
+          line.activity = [...(line.activity || []), msg].slice(-25)
+          checkpoint()
+        },
+      },
+      cast,
+    )
+      .then(() => {
+        if (!line.text.trim()) throw Error("No text returned. Try a different model or shorten the prompt.")
+        line.status = "done"
+      })
+      .catch((e) => {
+        line.status = "error"
+        line.error = String(e.message || "Generation failed.").slice(0, 560)
+      })
+      .finally(() => {
+        if (controller.signal.aborted) {
+          line.status = "stopped"
+          line.error = "Stopped"
+        }
+        this.active.delete(thread.id)
+        this.db.put(thread)
+      })
+    // The provider may finish between begin() and HTTP serialization. Keep
+    // the response at its running checkpoint until the final save is polled.
+    return { ...thread, messages: [...messages.slice(0, -1), { ...line }] }
+  }
+}
+
+export async function providerStatus() {
+  return services(!!(await Bun.secrets.get(keySlot).catch(() => null)))
+}
+export async function setKey(value: string) {
+  if (value) await Bun.secrets.set({ ...keySlot, value: clean(value.trim(), 500, true) })
+  else await Bun.secrets.delete(keySlot)
+  return providerStatus()
+}

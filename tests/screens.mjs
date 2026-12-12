@@ -1,0 +1,338 @@
+import { chromium } from "playwright"
+import { spawn } from "node:child_process"
+import { mkdtempSync, rmSync, mkdirSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import assert from "node:assert/strict"
+mkdirSync("build", { recursive: true })
+const tmp = mkdtempSync(join(tmpdir(), "latent-ui-"))
+const test = spawn(
+  "bun",
+  [
+    "-e",
+    `
+import {serve} from "./apps/runner/http";
+import {Library} from "./apps/runner/db";
+import {Runner} from "./apps/runner/runner";
+const token=crypto.randomUUID().replaceAll("-","").repeat(2)
+const server=serve(new Runner(new Library(":memory:")),token,process.env.LATENT_TEST_DIST||"./dist",0);
+console.log(server.port,token)
+`,
+  ],
+  { stdio: ["ignore", "pipe", "inherit"] },
+)
+const [port, secret] = await new Promise((r) =>
+  test.stdout.once("data", (b) => r(b.toString().trim().split(" "))),
+)
+let browser
+try {
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, headless: true })
+  const p = await browser.newPage({ viewport: { width: 1080, height: 724 } })
+  p.setDefaultTimeout(5000)
+  const errors = []
+  p.on("pageerror", (e) => {
+    errors.push(e.message)
+    console.error(e.message.slice(0, 230))
+  })
+  p.on("console", (m) => {
+    if (m.type() === "error") console.error(m.text().slice(0, 180))
+  })
+  const snap = async (name) => {
+    await p.waitForTimeout(390)
+    await p.screenshot({ path: `build/${name}.png` })
+  }
+  const open = async (name) => {
+    const session = await fetch("http://127.0.0.1:" + port + "/api/ticket", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + secret, "Content-Type": "application/json" },
+      body: "{}",
+    })
+    const { key } = await session.json()
+    await p.goto("http://127.0.0.1:" + port + "/" + name + "#ticket=" + key)
+    await p.getByText("Local runner").first().waitFor({ state: "attached" })
+  }
+  const btn = (name) => p.getByRole("button", { name, exact: true })
+  const input = p.getByRole("textbox", { name: "Message", exact: true })
+  const opaque = async (selector) => {
+    const color = await p
+      .locator(selector)
+      .first()
+      .evaluate((el) => getComputedStyle(el).backgroundColor)
+    assert.doesNotMatch(color, /rgba\(|\/\s*0?\.|transparent/)
+  }
+  await open("chat")
+  await snap("chat")
+  await p.getByRole("heading", { name: /Good (morning|afternoon|evening)/ }).waitFor()
+  assert.equal(await input.evaluate((el) => el === document.activeElement), true)
+  assert.equal(await p.locator(".conversation .starters").count(), 0)
+  const position = await p.locator(".composer").boundingBox()
+  assert.ok(Math.abs(position.y + position.height / 2 - 724 / 2) < 95)
+
+  if (process.env.CHECK_FLINT) {
+    await p.locator(".pick").click()
+    await snap("chat-picker")
+    await opaque(".model-selector__popover")
+    await p.keyboard.press("Escape")
+  }
+  await p
+    .locator("input[type=file]")
+    .first()
+    .setInputFiles({ name: "note.md", mimeType: "text/plain", buffer: Buffer.from("A test file") })
+  await p.getByText("note.md").waitFor()
+  await input.fill("Waiting for edits")
+  await btn("Settings").click()
+  await p.getByRole("heading", { name: "Settings" }).waitFor()
+  await p.getByRole("dialog").waitFor({ state: "hidden" })
+  assert.equal(new URL(p.url()).hash, "#settings")
+  assert.equal(await input.isVisible(), false)
+  await p.goBack()
+  await input.waitFor()
+  assert.equal(await input.inputValue(), "Waiting for edits")
+  await btn("Remove file").click()
+  await btn("Prompt ideas").press("Enter")
+  await p.getByRole("menuitem", { name: /Write/ }).waitFor()
+  await opaque(".ideaMenu")
+  await snap("chat-ideas")
+  await p.keyboard.press("Enter")
+  await p.waitForFunction(() => document.activeElement === document.querySelector(".composer textarea"))
+  assert.match(await input.inputValue(), /^Waiting for edits\n\nWrite the opening/)
+  assert.equal(await p.locator(".conversation.fresh").count(), 1)
+  await input.press("End")
+  await input.press("a")
+  assert.ok((await input.inputValue()).endsWith("a"))
+  await input.fill("")
+  assert.equal(await p.getByRole("tab", { name: "Scenes" }).count(), 0)
+  await open("scenes")
+  await btn("Library").waitFor()
+  await snap("scenes-empty")
+  await btn("New character").click()
+  await snap("editor")
+  await opaque(".pop.modal__dialog")
+  await p.getByLabel("Name", { exact: true }).fill("Avery")
+  await p.getByLabel("Opening line").fill("Meet me at the observatory.")
+  await btn("Create character").click()
+  await p.getByText("Meet me at the observatory.").waitFor()
+  await snap("roleplay")
+  await btn("Library").click()
+  await btn("New story").click()
+  await p.getByLabel("Title", { exact: true }).fill("Lost Harbor")
+  await btn("Create story").click()
+  await p.getByLabel("Manuscript").fill("I watched the ship return.")
+  await p.getByText(/5 words · Saved/).waitFor()
+  await snap("story")
+  const instruction = p.getByLabel("Story instruction")
+  await instruction.fill("A second ship")
+  await p.keyboard.press("Control+,")
+  await btn("Back to Scenes").click()
+  await instruction.waitFor()
+  assert.equal(await instruction.inputValue(), "A second ship")
+  await p.reload()
+  await btn("Library").waitFor()
+  assert.equal(await p.title(), "Latent Scenes")
+  await snap("scenes")
+  await p.keyboard.press("Control+n")
+  await p.getByLabel("Title", { exact: true }).waitFor()
+  await btn("Cancel").click()
+  await p.locator(".gallery").getByText("Lost Harbor").click()
+  const manuscript = p.getByLabel("Manuscript", { exact: true })
+  assert.equal(await manuscript.inputValue(), "I watched the ship return.")
+  await manuscript.fill("I watched the ship return at dusk.")
+  await p.getByText(/7 words · Saved/).waitFor()
+  await btn("Settings").click()
+  await btn("Back to Scenes").click()
+  await manuscript.waitFor()
+  await btn("Back to Scenes").click()
+  await p.locator(".personCard").first().click()
+  await p.getByText("Meet me at the observatory.").waitFor()
+  await p.reload()
+  await p.locator(".gallery").getByText("Lost Harbor").click()
+  assert.equal(await manuscript.inputValue(), "I watched the ship return at dusk.")
+  await open("chat")
+  await input.waitFor()
+  assert.equal(await p.getByText("Avery", { exact: true }).count(), 0)
+  assert.equal(await p.getByText("Lost Harbor", { exact: true }).count(), 0)
+  await p.getByRole("button", { name: /^Search/ }).click()
+  await p.getByPlaceholder("Search chats…").fill("Harbor")
+  await p.getByText("No results yet.").waitFor()
+  await p.keyboard.press("Escape")
+  await input.waitFor()
+  await btn("Settings").click()
+  await snap("settings")
+  await p.getByText("Light", { exact: true }).click()
+  await snap("settings-light")
+  assert.equal(await p.locator("html").getAttribute("class"), "light")
+  await btn("Refresh connections").click()
+  await p.getByText("Refreshed", { exact: true }).waitFor()
+  await btn("Save").click()
+  await snap("light")
+  if (process.env.CHECK_FLINT) {
+    await p.locator(".pick").click()
+    await snap("light-picker")
+    await opaque(".model-selector__popover")
+    await p.keyboard.press("Escape")
+  }
+  if (process.env.CHECK_FLINT) {
+    await input.fill("Write exactly this line and nothing else: The boat returned.")
+    await input.press("Enter")
+    await btn("Copy reply").last().waitFor({ timeout: 65000 })
+    await snap("reply")
+    assert.ok((await p.locator(".assistant").last().innerText()).includes("boat"))
+    await p.reload()
+    await p.locator(".threadBtn").first().click()
+    await btn("Copy reply").last().waitFor()
+  }
+  await btn("Settings").click()
+  await p.getByText("Dark", { exact: true }).click()
+  await btn("Save").click()
+  await open("agent")
+  await snap("agent")
+  await btn("Open folder").click()
+  await p.getByLabel("Folder path").fill(tmp)
+  await btn("Open project").last().click()
+  await input.waitFor()
+  await snap("task")
+  await p.locator(".pick").click()
+  await snap("picker")
+  await opaque(".model-selector__popover")
+  await p.keyboard.press("Escape")
+  if (await p.locator(".mode").count()) {
+    await input.fill("A local test that must wait for confirmation")
+    await btn("Plan").click()
+    await input.press("Enter")
+    await btn("Allow build").waitFor()
+    await btn("Cancel").click()
+    assert.match(await input.inputValue(), /wait for confirmation/)
+    await input.fill("")
+  }
+  await btn("Project changes").click()
+  await p.getByText(/Open a Git/).waitFor()
+  await snap("review")
+  await p.setViewportSize({ width: 400, height: 730 })
+  await open("chat")
+  await snap("mobile")
+  await p.setViewportSize({ width: 320, height: 560 })
+  await btn("Prompt ideas").click()
+  const menu = await p.getByRole("menu", { name: "Prompt ideas" }).boundingBox()
+  assert.ok(menu.x >= 0 && menu.x + menu.width <= 320)
+  await p.getByRole("menuitem", { name: /Explain/ }).click()
+  assert.match(await input.inputValue(), /^Explain/)
+  await input.fill("One line of a long draft.\n".repeat(20))
+  await p.waitForFunction(() => {
+    const field = document.querySelector(".composer textarea")
+    const toolbar = document.querySelector(".composer .prompt-input__toolbar")
+    return (
+      field.clientHeight === 168 &&
+      field.scrollHeight > field.clientHeight &&
+      field.getBoundingClientRect().bottom <= toolbar.getBoundingClientRect().top
+    )
+  })
+  await input.fill("")
+  assert.ok(await p.locator(".composer").evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  await p.setViewportSize({ width: 400, height: 730 })
+  if (process.env.CHECK_FLINT) {
+    await p.locator(".pick").click()
+    await snap("narrow-picker")
+    await opaque(".model-selector__popover")
+    await p.keyboard.press("Escape")
+  }
+  await btn("Show sidebar").click()
+  await btn("Settings").click()
+  await snap("settings-mobile")
+  assert.ok(await p.locator(".settingsScroll").evaluate((el) => el.scrollWidth <= el.clientWidth))
+  await p.keyboard.press("Escape")
+  await input.waitFor()
+
+  // Keep a response in flight until we have inspected its rendered Markdown.
+  const prose = [
+    "***",
+    "",
+    "### The Rain at Midnight",
+    "",
+    "The rain stopped at **midnight**. Three minutes later, *the doorbell rang*.",
+    "",
+    "She stood still. Through the frosted glass she could see an umbrella, open and dripping on the step, but no one beneath it.",
+    "",
+    "> Nobody was due until morning.",
+    "",
+    "- A silver key",
+    "- A note with one word, `Stay`.",
+  ].join("\n")
+  const technical = [
+    "| Name | Count |",
+    "| --- | ---: |",
+    "| Keys | 1 |",
+    "",
+    "```python",
+    "def total(items):",
+    "    return sum(items)",
+    "```",
+    "",
+    "[Reference](https://example.com/guide) ![Sketch](https://example.com/hidden.png)",
+    "[Blocked](javascript:alert(1))",
+  ].join("\n")
+  let done = false,
+    version = 0
+  const fixture = () => ({
+    kind: "thread",
+    id: "markdown-fixture",
+    title: "A rainy night",
+    updated: ++version,
+    app: "chat",
+    choice: { engine: "flint", model: "fixture" },
+    messages: [
+      { role: "user", text: "Tell a story." },
+      {
+        role: "assistant",
+        status: done ? "done" : "running",
+        text: prose + "\n\n" + (done ? technical : "The last line was **unfinished"),
+      },
+    ],
+  })
+  await p.route("**/api/state", (route) =>
+    route.fulfill({
+      json: { items: [fixture()], services: { flint: ["fixture"], router: false, agents: {} } },
+    }),
+  )
+  await p.route("**/api/poll", (route) => route.fulfill({ json: fixture() }))
+  await p.goto("about:blank")
+  await p.setViewportSize({ width: 1080, height: 724 })
+  await open("chat")
+  await p.getByText("A rainy night", { exact: true }).first().click()
+  const reply = p.locator(".assistant [data-slot=markdown]")
+  assert.equal(await p.locator(".chatGreeting").count(), 0)
+  await reply.locator("h3").waitFor()
+  assert.equal(await reply.locator("h3").innerText(), "The Rain at Midnight")
+  assert.equal(await reply.locator("hr").count(), 1)
+  assert.equal(await reply.locator("strong").last().innerText(), "unfinished")
+  assert.equal(await reply.locator("em").innerText(), "the doorbell rang")
+  assert.equal(await reply.locator("li").count(), 2)
+  assert.equal(await reply.locator("blockquote").count(), 1)
+  assert.equal(await reply.locator("[data-slot=markdown-inline-code]").innerText(), "Stay")
+  assert.equal(await btn("Copy reply").count(), 0)
+  const paragraphs = await reply.locator("p").evaluateAll((ps) => ps.map((p) => p.getBoundingClientRect()))
+  assert.ok(paragraphs[1].top - paragraphs[0].bottom > 8, "Paragraphs need breathing room")
+  await snap("markdown-stream")
+  await btn("Settings").click()
+  done = true
+  await p.locator(".assistant [data-slot=code-block]").waitFor({ state: "attached" })
+  await btn("Back to Chat").click()
+  await btn("Copy reply").waitFor()
+  assert.equal(await reply.locator("h3").count(), 1)
+  assert.equal(await reply.locator("table tbody tr").count(), 1)
+  assert.equal(await reply.locator("a").count(), 1)
+  assert.equal(await reply.locator("a").getAttribute("rel"), "noopener noreferrer")
+  assert.equal(await reply.locator("img").count(), 0)
+  await reply.locator("pre.shiki").waitFor()
+  assert.match(await reply.locator("pre").innerText(), /return sum/)
+  assert.equal(await reply.locator("[data-slot=code-block-copy-button]").count(), 1)
+  await snap("markdown-code")
+  await p.setViewportSize({ width: 400, height: 730 })
+  await snap("markdown-mobile")
+  assert.ok(await reply.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  assert.deepEqual(errors, [])
+  console.log("UI smoke passed")
+} finally {
+  await browser?.close()
+  test.kill()
+  rmSync(tmp, { recursive: true, force: true })
+}

@@ -1,0 +1,18 @@
+node_modules
+dist
+build
+*.tsbuildinfo
+.env*
+.DS_Store
+*.log
+test-results
+
+# Local credentials, app data and macOS packages
+.npmrc
+.latent/
+*.key
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.app/
+*.dmg

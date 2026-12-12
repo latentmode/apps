@@ -1,0 +1,122 @@
+# Latent Apps
+
+Three macOS apps, one local runner. Open any app on its own. Each has its own Dock icon, sidebar, search, and keyboard shortcuts.
+
+| App | Use it for | Source |
+| --- | --- | --- |
+| <img src="native/icons/chat.png" width="32" alt=""> **[Latent Chat](#latent-chat)** | Ask questions, work with attachments, and branch conversations. | [Chat](apps/chat) |
+| <img src="native/icons/scenes.png" width="32" alt=""> **[Latent Scenes](#latent-scenes)** | Create characters, roleplay, and revise a manuscript with version history. | [Scenes](apps/scenes) |
+| <img src="native/icons/agent.png" width="32" alt=""> **[Latent Agent](#latent-agent)** | Plan a task, work in a Git project, and review the diff. | [Agent](apps/agent) |
+
+[Build and install](#build-and-install) · [Connect a model](#connect-a-model) · [Local data](#local-data-and-network) · [Development](#development)
+
+The screenshots below use sample data.
+
+## Latent Chat
+
+Start typing when the window opens, or pick **Ideas** to add an editable prompt. Attach a text or code file, switch models, or branch from an earlier message. Replies render Markdown as they stream. Copy a single code block or the full Markdown source.
+
+![Latent Chat with recent conversations and a focused message composer](docs/images/chat.png)
+
+## Latent Scenes
+
+Open **Latent Scenes** directly from Applications. Its library brings together stories, characters, and roleplay. Give a character a portrait, voice, setting, and opening line, then start a conversation. Stories and character conversations created in older versions of Chat appear here automatically.
+
+![Latent Scenes showing three characters, recent roleplay, and a library of stories](docs/images/scenes.png)
+
+In a manuscript, select a passage and choose **Edit** to revise it in place. Leave the selection empty to request changes across the text. Use **Continue** to add prose at the end. Review each suggestion before applying it. Changed words briefly light up in the manuscript. Export the story as Markdown at any time.
+
+<details>
+<summary>See how revision history works</summary>
+
+**History** records manual saves, applied edits, and restores. Compare a revision with its predecessor, step through changed passages, or read the complete version. Restoring an earlier version creates a new one, so later edits remain available. Deleting a story also deletes its revisions.
+
+![Latent Scenes showing word changes, previous versions, and the restore control](docs/images/history.png)
+
+</details>
+
+## Latent Agent
+
+Open a trusted folder or create a Git repository in `~/Work/Latent Projects`. Each project has its own conversations. **Plan** uses the selected coding client's planning or read-only mode. **Build** asks for confirmation before each request, then uses that client's configured permissions.
+
+![Latent Agent showing a coding conversation and a Git diff in the project changes pane](docs/images/agent.png)
+
+**Project changes** shows Git status and tracked diffs at the repository root. Removing a project from Agent removes its task records and leaves the folder on disk.
+
+## Build and install
+
+Use macOS 14 or later with Swift, the macOS SDK, Git, Bun 1.3.14, and a licensed HeroUI Pro account. The desktop launchers look for Bun in `~/.bun/bin`, `/opt/homebrew/bin`, or `/usr/local/bin`.
+
+```sh
+git clone https://github.com/latentmode/apps.git
+cd apps
+bunx heroui-pro login
+bun install --frozen-lockfile --linker hoisted
+bun run mac --install
+```
+
+Skip the login step if HeroUI Pro is already authenticated. The install command builds all three apps in `/Applications` and keeps previous bundles under `build/previous.*`. To build locally without installing, use `bun run mac`. These builds are locally signed and have not been notarized for distribution.
+
+Launch any app from **Applications**. The first app starts the runner and the others connect to it. The runner can stay active after windows close. After an update, finish active work and restart the runner to load backend changes. Relaunch the apps to load their new desktop code.
+
+## Connect a model
+
+| Provider | Available in | Setup |
+| --- | --- | --- |
+| Flint | All three apps | Start Flint and load a model. Refresh connections in Settings. |
+| OpenRouter | All three apps | Enter an API key and model ID in Settings and save. The key goes in macOS Keychain. |
+| Codex, Claude Code, Antigravity | Agent | Install and sign in to `codex`, `claude`, or `agy` on this Mac. Select the client in the composer. |
+
+The runner reads Flint's port and key from macOS preferences. A foreground runner also accepts `FLINT_PORT`, `FLINT_API_KEY`, and `OPENROUTER_API_KEY`. Flint and OpenRouter use Pi AI's OpenAI-compatible stream. In Agent they work with the conversation and attached text. Use a coding client for project tools.
+
+Agent starts a fresh command-line request in the project with recent conversation context. Detection checks that the executable exists. Each client controls account access, quotas, models, project trust, and tool permissions. Run clients only in trusted projects. Antigravity receives the prompt as a command argument, which can appear in local process listings.
+
+## Shortcuts and browsing
+
+| Shortcut | Action |
+| --- | --- |
+| ⌘N | Start a chat, story, or task in the current app |
+| ⌘K | Search the current app |
+| ⌘B | Toggle the sidebar |
+| ⌘, | Open Settings |
+| ⌘L | Open the built-in browser |
+| Enter / Shift-Enter | Send a message / insert a line break |
+
+Use the globe button to browse beside your work. The right pane has an ephemeral WebKit data store, separate from the app session and your regular browser. Closing the pane discards that store.
+
+**File → Open in Default Browser** opens the current app in a tab on this Mac. The tab exchanges a single-use ticket that expires after 30 seconds and removes it from the address bar. Saved records are shared. Unsent drafts and appearance settings belong to each browser or WebKit profile.
+
+## Local data and network
+
+The runner listens only on `127.0.0.1:3300`. The apps share a local credential and database. Their separate libraries organize a single user's work. There is no remote login, public listener, or built-in Tailscale configuration.
+
+- `~/.latent/library.sqlite` holds conversations, characters, manuscripts, revisions, and project records. Interrupted replies are marked stopped on restart.
+- `~/.latent/runner.key` is the private runner credential. Keep the entire directory private. Local records and drafts have no additional application-level encryption.
+- Hosted providers receive relevant prompts, conversation history, attachments, and included story or character context. Usage can incur charges. Provider requests and pages opened in the browser can access the internet.
+
+## Development
+
+The [Swift host](native) uses AppKit and WebKit. The [shared React UI](packages/ui) uses HeroUI Pro. The [Bun runner](apps/runner) handles SQLite, streaming, and provider access using the [shared protocol](packages/protocol).
+
+```sh
+bun run build
+bun test tests
+```
+
+With port 3300 free, run `bun run start` for a foreground runner. To open an app in a browser against an existing runner, choose one of the following commands.
+
+```sh
+bun scripts/open.ts chat
+bun scripts/open.ts scenes
+bun scripts/open.ts agent
+```
+
+For UI checks, build first and install Node.js and Playwright Chromium. Set `CHROMIUM` to a local Chrome executable to use that instead. The tests use an in-memory library, temporary projects, and an ephemeral loopback listener. The Agent check cancels at Build confirmation.
+
+```sh
+bunx playwright install chromium
+node tests/screens.mjs
+node tests/story.mjs
+```
+
+To include live local inference, start Flint with a model loaded and run `CHECK_FLINT=1 node tests/screens.mjs` or `STORY_LIVE=1 node tests/story.mjs`.

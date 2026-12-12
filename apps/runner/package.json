@@ -1,0 +1,5 @@
+{
+  "name": "@latent/runner",
+  "private": true,
+  "type": "module"
+}

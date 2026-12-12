@@ -1,0 +1,204 @@
+import type { Writing } from "../../packages/protocol/manuscript"
+import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript"
+import { homedir } from "node:os"
+import type { Context, Model } from "@earendil-works/pi-ai"
+import type { Character, Engine, Line, Services, Story, Thread } from "../../packages/protocol"
+import { isCLI } from "../../packages/protocol"
+import { runCLI } from "./sessions"
+
+export const keySlot = { service: "com.latentapps.runner", name: "openrouter" }
+const home = homedir()
+export const path = [
+  home + "/.local/bin",
+  home + "/.bun/bin",
+  home + "/n/bin",
+  "/opt/homebrew/bin",
+  "/usr/local/bin",
+  process.env.PATH,
+].join(":")
+export function binary(engine: Engine) {
+  return isCLI(engine) ? Bun.which(engine, { PATH: path }) : null
+}
+function defaults(field: string) {
+  if (process.platform !== "darwin") return ""
+  const result = Bun.spawnSync(["/usr/bin/defaults", "read", "dev.latentmode.flint", "flint." + field], {
+    stderr: "ignore",
+  })
+  return result.exitCode === 0 ? result.stdout.toString().trim() : ""
+}
+export function flint() {
+  const port = Number(process.env.FLINT_PORT || defaults("port") || 8000)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error("Invalid Flint port.")
+  return {
+    url: "http://127.0.0.1:" + port + "/v1",
+    key: process.env.FLINT_API_KEY || defaults("apiKey") || "1234",
+  }
+}
+export async function localModels() {
+  const { url, key } = flint()
+  try {
+    const res = await fetch(url + "/models", {
+      headers: { Authorization: "Bearer " + key },
+      redirect: "error",
+      signal: AbortSignal.timeout(1400),
+    })
+    if (!res.ok) return []
+    const body = (await res.json()) as { data: { id: string }[] }
+    return body.data.map((m) => m.id).filter((m) => typeof m === "string" && m.length < 256)
+  } catch {
+    return []
+  }
+}
+export async function services(routerSaved: boolean): Promise<Services> {
+  return {
+    flint: await localModels(),
+    router: routerSaved || !!process.env.OPENROUTER_API_KEY,
+    agents: Object.fromEntries(["codex", "claude", "agy"].map((e) => [e, !!binary(e as Engine)])),
+  }
+}
+export interface Run {
+  thread: Thread
+  character?: Character
+  story?: Story
+  cwd?: string
+  excerpt?: string
+  build: boolean
+  signal: AbortSignal
+  text: (delta: string) => void
+  activity: (text: string) => void
+}
+function writingInstructions(op?: Writing) {
+  if (!op) return "Return only the requested prose unless asked for advice."
+  switch (op.mode) {
+    case "edit":
+      return [
+        "Edit the manuscript in place. Use the edit tool by returning one JSON object only, with this format:",
+        '{"edits":[{"find":"exact original phrase","replace":"revised phrase"}]}',
+        "Quote the shortest unique, verbatim passage for each change. Match case, punctuation and whitespace exactly. Include enough context to distinguish repeated passages. To change every occurrence use all:true on that edit. Never overlap edits. Use an empty replacement to delete a passage. For additions include an existing anchor in both find and replace.",
+        "Only make the requested changes. Escape quotes and newlines as JSON. No commentary, Markdown fences or continuation. If nothing should change, return an empty edits array.",
+      ].join("\n")
+    case "selection":
+      return "Revise only the selected passage. Return only the replacement prose, with no title, labels, quotes around the result, explanations or surrounding paragraphs. The selection in the manuscript is between <selection> and </selection>. Omit those tags."
+    case "continue":
+      return "Continue from the end. Return only new prose without repeating the manuscript, title or instructions."
+    case "write":
+      return "Write the requested passage. Return only the new prose, without a title or introduction."
+  }
+}
+export function instructions(c?: Character, s?: Story, cast: Character[] = [], op?: Writing) {
+  const describe = (v: Character) =>
+    [v.title, v.bio, "Voice: " + v.voice, "Setting: " + v.scenario].join("\n")
+  if (s)
+    return [
+      "You are a fiction writer and editor. Follow the author's request. Preserve continuity, names, voice and point of view unless instructed otherwise.",
+      "Title: " + s.title,
+      "Continuity notes: " + s.notes,
+      ...cast.map(describe),
+      "Manuscript:\n" +
+        (op?.mode === "selection"
+          ? s.text.slice(0, op.start) +
+            "<selection>" +
+            s.text.slice(op.start, op.end) +
+            "</selection>" +
+            s.text.slice(op.end)
+          : s.text),
+      writingInstructions(op),
+    ].join("\n\n")
+  if (c)
+    return [
+      "Roleplay as the following character. Stay in character. Give the other participant room to respond. Do not write their lines.",
+      describe(c),
+    ].join("\n\n")
+  return undefined
+}
+export function history(lines: Line[]) {
+  return lines.filter((l) => !l.error && l.status !== "stopped" && l.status !== "running" && l.text)
+}
+export async function run(request: Run, cast: Character[] = []) {
+  const { thread, signal } = request
+  const { engine, model: id } = thread.choice
+  // An edit uses the current manuscript, never an older, rejected model draft.
+  const writing = thread.messages.at(-1)?.writing
+  const turns = writing ? thread.messages.slice(-2, -1) : history(thread.messages)
+  if (isCLI(engine)) return runCLI(request, turns)
+  const local = engine === "flint"
+  const connection = local
+    ? flint()
+    : {
+        url: "https://openrouter.ai/api/v1",
+        key: process.env.OPENROUTER_API_KEY || (await Bun.secrets.get(keySlot)),
+      }
+  if (!connection.key) throw Error("Add your OpenRouter key in Settings.")
+  const prompt = instructions(request.character, request.story, cast, writing)
+  const model: Model<"openai-completions"> = {
+    id,
+    name: id,
+    api: "openai-completions",
+    provider: engine,
+    baseUrl: connection.url,
+    reasoning: false,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 32768,
+    maxTokens: 4096,
+    compat: {
+      supportsDeveloperRole: false,
+      supportsStore: false,
+      maxTokensField: "max_tokens",
+      supportsReasoningEffort: false,
+    },
+  }
+  const context: Context = {
+    systemPrompt: prompt,
+    messages: turns.map((line, i) => {
+      const text =
+        line.text +
+        (request.excerpt && i === turns.length - 1 ? "\n\nAttached selection:\n" + request.excerpt : "")
+      if (line.role === "user") return { role: "user", content: text, timestamp: i }
+      return {
+        role: "assistant",
+        api: model.api,
+        provider: engine,
+        model: id,
+        content: [{ type: "text", text }],
+        stopReason: "stop",
+        timestamp: i,
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+      }
+    }),
+  }
+  const { stream } = await import("@earendil-works/pi-ai/api/openai-completions")
+  const events = stream(model, normalizeContext(context), {
+    apiKey: connection.key,
+    signal,
+    temperature: writing?.mode === "edit" ? 0.2 : request.story || request.character?.title ? 0.82 : 0.7,
+    maxTokens: 4096,
+    samplingParams: local
+      ? { top_k: 64, top_p: 0.95, chat_template_kwargs: { enable_thinking: false } }
+      : undefined,
+    fetch: ((input: RequestInfo | URL, init?: RequestInit) =>
+      fetch(input, { ...init, redirect: "error" })) as typeof fetch,
+  })
+  for await (const ev of events) {
+    if (ev.type === "text_delta") request.text(ev.delta)
+    if (writing && ev.type === "done" && ev.reason === "length")
+      throw Error("The response was cut off. Select a shorter passage and retry.")
+    if (ev.type === "error") {
+      const message = (ev.error.errorMessage || "Generation failed.")
+        .replaceAll(connection.key, "[hidden]")
+        .slice(0, 450)
+      throw Error(
+        local && /connect|fetch failed/i.test(message)
+          ? "Start Flint and load a model, then retry."
+          : message,
+      )
+    }
+  }
+}
