@@ -21,11 +21,18 @@ function antigravityRequest(call: Packet, cwd?: string) {
   if (
     typeof path === "string" &&
     typeof input.Content === "string" &&
-    Object.keys(input).length === 2 &&
+    Object.keys(input).every((k) => k === "Path" || k === "Content" || k === "Overwrite") &&
+    (input.Overwrite === undefined || typeof input.Overwrite === "boolean") &&
     locations.every((location) => location === path)
   ) {
     const target = cwd && path.startsWith(cwd + "/") ? path.slice(cwd.length + 1) : path
-    return { title: "Write " + target + "?", detail: input.Content || "(empty file)" }
+    return {
+      title: "Write " + target + "?",
+      detail: detail(
+        input.Overwrite && "This will replace any existing file.",
+        input.Content || "(empty file)",
+      ),
+    }
   }
   const args = detail(input)
   const extra = locations.filter((location) => !args.includes(location))

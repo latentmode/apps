@@ -96,6 +96,18 @@ test("Antigravity shows the actual target and contents for a single-file write",
     },
   })
   expect(requests).toEqual(["Write src/a.ts? export const n = 3"])
+  await receive({
+    method: "session/request_permission",
+    id: 4,
+    params: {
+      toolCall: {
+        rawInput: { Path: "/sample/note.txt", Content: "hello", Overwrite: true },
+        locations: [{ path: "/sample/note.txt" }],
+      },
+      options: [{ kind: "allow_once", optionId: "1" }],
+    },
+  })
+  expect(requests[1]).toBe("Write note.txt? This will replace any existing file.\n\nhello")
 })
 
 test("Ask overrides workspace write defaults without editing the user's settings", () => {
