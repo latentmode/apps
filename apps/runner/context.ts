@@ -93,17 +93,20 @@ function excerpts(lines: string[], max: number) {
 // parallel batch returns more data than fits in the input window.
 export function fitResults(context: Context, start: number, limit: number) {
   const used = contextSize(context)
-  if (used <= limit) return
+  if (used <= limit) return false
   const parts = context.messages
     .slice(start)
     .flatMap((m) => (m.role === "toolResult" ? m.content.filter((p) => p.type === "text") : []))
   const cost = parts.reduce((sum, p) => sum + estimate(JSON.stringify(p.text)), 0)
   const keep = Math.max(0, (cost - (used - limit) - parts.length * 16) / Math.max(1, cost))
+  let truncated = false
   for (const p of parts) {
     if (p.text.length <= 120) continue
     const budget = Math.max(96, Math.floor(p.text.length * keep))
     p.text = clip(p.text, budget) + "\n[Truncated for context. Read a smaller range if needed.]"
+    truncated = true
   }
+  return truncated
 }
 
 function clean(text: string) {
@@ -141,7 +144,7 @@ async function summarize(target: SummaryTarget, text: string, signal: AbortSigna
       stream: false,
       temperature: 0.1,
       max_tokens: 1200,
-      ...(target.local ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+      ...(target.local ? { priority: "background", chat_template_kwargs: { enable_thinking: false } } : {}),
       messages: [
         {
           role: "system",
@@ -236,18 +239,48 @@ export function cutoff(thread: Thread, end: number, limit = contextBudget(thread
 }
 
 // Keep file contents, command bodies and raw output out of saved checkpoints.
-// Only confirmed tool results and the model's progress notes enter this ledger.
+// Only confirmed tool results, target identifiers and the model's progress notes enter this ledger.
 export function toolProgress(messages: Context["messages"]) {
   const lines: string[] = []
+  const targets = new Map<string, string>()
   for (const m of messages) {
     if (m.role === "assistant") {
-      for (const part of m.content)
+      for (const part of m.content) {
         if (part.type === "text" && part.text) lines.push("Progress: " + clip(part.text, 600))
+        else if (part.type === "toolCall") {
+          const args = part.arguments as Record<string, unknown> | undefined
+          let target = ""
+          if (part.name === "run_command" && typeof args?.command === "string")
+            target = clip(clean(args.command.replace(/\s+/g, " ")), 120)
+          else if (part.name === "browser" && typeof args?.action === "string")
+            target = args.action + (typeof args.tabID === "string" ? " tab=" + args.tabID : "")
+          else if (part.name === "manage_process" && typeof args?.action === "string")
+            target = args.action + (typeof args.id === "string" ? " id=" + args.id : "")
+          else if (typeof args?.path === "string" && args.path) target = clip(args.path, 120)
+          else if (typeof args?.url === "string" && args.url) target = clip(clean(args.url), 120)
+          if (target) targets.set(part.id, target)
+        }
+      }
     } else if (m.role === "toolResult") {
       const first = m.content[0]
       const status = first?.type === "text" ? first.text.split("\n", 1)[0] : ""
-      const label = ["edit_file", "write_file", "read_file", "run_command"].includes(m.toolName) ? status : ""
-      lines.push([m.toolName, m.isError ? "failed" : "completed", clip(label, 220)].join(" "))
+      const label = [
+        "edit_file",
+        "write_file",
+        "read_file",
+        "run_command",
+        "manage_process",
+        "browser",
+        "download_file",
+      ].includes(m.toolName)
+        ? clean(status)
+        : ""
+      const target = targets.get(m.toolCallId) || ""
+      lines.push(
+        [m.toolName, target && "(" + target + ")", m.isError ? "failed" : "completed", clip(label, 220)]
+          .filter(Boolean)
+          .join(" "),
+      )
     }
   }
   return lines.join("\n")

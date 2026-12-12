@@ -188,6 +188,52 @@ test("Claude replies to tool checks with the original input and preserves stream
   expect(await receive({ type: "result", result: "Hello" })).toBe(true)
   expect(output.join("")).toBe("Hello")
 })
+
+test("Claude and Codex activity labels include concise targets", async () => {
+  const events: string[] = []
+  const run: Run = {
+    thread: {
+      kind: "thread",
+      app: "agent",
+      id: "t",
+      updated: 0,
+      title: "Test",
+      choice: { engine: "claude", model: "" },
+      messages: [],
+    },
+    signal: new AbortController().signal,
+    cwd: "/sample",
+    access: "full",
+    activity: (s) => events.push(s),
+    text: () => {},
+    approve: async () => true,
+  }
+  const c = client(run, "go", () => {})
+  await c.receive({
+    type: "assistant",
+    message: { content: [{ type: "tool_use", name: "Read", input: { file_path: "/sample/src/app.ts" } }] },
+  })
+  expect(events).toEqual(["Read · src/app.ts"])
+  const codexEvents: string[] = []
+  const codexClient = client(
+    {
+      ...run,
+      thread: { ...run.thread, choice: { engine: "codex", model: "" } },
+      activity: (s) => codexEvents.push(s),
+    },
+    "go",
+    () => {},
+  )
+  await codexClient.receive({
+    method: "item/started",
+    params: { item: { type: "commandExecution", command: "bun test" } },
+  })
+  await codexClient.receive({
+    method: "item/completed",
+    params: { item: { type: "commandExecution", command: "bun test", exitCode: 1 } },
+  })
+  expect(codexEvents).toEqual(["Run · bun test", "Command exited 1 · bun test"])
+})
 test("client failures identify a recovery action", () => {
   const { run } = fixture("agy")
   expect(clientError(run, "unauthenticated").message).toContain("agy login")

@@ -73,10 +73,11 @@ export function subagents(parent: Run, generate: (r: Run) => Promise<void>, budg
         },
       })
       if (!report.trim()) throw Error("No subagent report")
-    } catch {
+    } catch (error) {
       parent.signal.throwIfAborted()
       failure = true
-      report = "Subagent failed. Check the project before retrying. Earlier changes may remain."
+      const reason = error instanceof Error && error.message ? " (" + error.message.slice(0, 180) + ")" : ""
+      report = "Subagent failed" + reason + ". Check the project before retrying. Earlier changes may remain."
     } finally {
       update()
     }

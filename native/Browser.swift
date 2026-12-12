@@ -7,6 +7,7 @@ import WebKit
   let page: WKWebView
   let tabID = String(UUID().uuidString.prefix(8)).lowercased()
   private(set) var documentID = UUID().uuidString
+  private(set) var lastLoadError: String?
   weak var group: BrowserTabs?
   private let strip = BrowserTabStrip(frame: .zero)
   private var addTab: NSButton!
@@ -15,9 +16,49 @@ import WebKit
   private var observation: NSKeyValueObservation?
   private var titles: NSKeyValueObservation?
 
+  // Capture runtime console errors, warnings and uncaught exceptions in-page
+  // without adding any WKScriptMessageHandler or touching runner credentials.
+  private static let diagnosticsScript = """
+    (() => {
+      const key = Symbol.for('latent.diagnostics');
+      if (window[key]) return;
+      const entries = [];
+      const push = (level, parts) => {
+        try {
+          const text = parts.map((p) => {
+            if (p instanceof Error) return p.stack || p.message || String(p);
+            if (typeof p === 'string') return p;
+            try { return JSON.stringify(p); } catch { return String(p); }
+          }).join(' ').slice(0, 600);
+          entries.push({ level, text });
+          if (entries.length > 60) entries.shift();
+        } catch {}
+      };
+      Object.defineProperty(window, key, { value: entries, enumerable: false, configurable: false });
+      for (const level of ['error', 'warn']) {
+        const orig = console[level];
+        if (typeof orig === 'function') {
+          console[level] = function(...args) {
+            push(level, args);
+            return orig.apply(this, args);
+          };
+        }
+      }
+      window.addEventListener('error', (e) => {
+        const loc = e.filename ? ` (${e.filename}:${e.lineno || 0})` : '';
+        push('uncaught', [e.error || e.message || 'Script error', loc]);
+      });
+      window.addEventListener('unhandledrejection', (e) => {
+        push('rejection', [e.reason || 'Unhandled promise rejection']);
+      });
+    })();
+    """
+
   override init(frame: NSRect) {
     let config = WKWebViewConfiguration.latent()
     config.websiteDataStore = .nonPersistent()
+    config.userContentController.addUserScript(
+      WKUserScript(source: Self.diagnosticsScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     page = WKWebView(frame: .zero, configuration: config)
     super.init(frame: frame)
     page.navigationDelegate = self
@@ -128,12 +169,14 @@ import WebKit
       show("This address can’t be opened here.")
       return
     }
+    lastLoadError = nil
     page.isHidden = false
     window?.makeFirstResponder(page)
     address.stringValue = url.absoluteString
     page.load(URLRequest(url: url))
   }
   private func show(_ text: String) {
+    lastLoadError = text
     page.isHidden = true
     note.stringValue = text
   }
@@ -165,6 +208,7 @@ import WebKit
     if (error as NSError).code != NSURLErrorCancelled { show(error.localizedDescription) }
   }
   func webView(_ view: WKWebView, didCommit navigation: WKNavigation!) {
+    lastLoadError = nil
     documentID = UUID().uuidString
   }
   func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {

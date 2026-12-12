@@ -1,7 +1,7 @@
 import type { Writing } from "../../packages/protocol/manuscript"
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript"
 import { homedir } from "node:os"
-import type { AssistantMessage, Context, Model } from "@earendil-works/pi-ai"
+import type { AssistantMessage, Context, Model, ToolResultMessage } from "@earendil-works/pi-ai"
 import type {
   Access,
   ContextMeter,
@@ -271,6 +271,7 @@ export async function run(request: Run, cast: Character[] = []) {
           access: request.access,
           path,
           budget,
+          textOnly: local && textOnly(id),
           delegate: request.worker ? undefined : subagents(request, run, budget),
         })
       : undefined
@@ -281,10 +282,11 @@ export async function run(request: Run, cast: Character[] = []) {
     provider: engine,
     baseUrl: connection.url,
     reasoning: false,
-    input: request.images?.size ? ["text", "image"] : ["text"],
+    input:
+      request.images?.size || (request.browser && !(local && textOnly(id))) ? ["text", "image"] : ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: limit,
-    maxTokens: agent ? Math.min(project ? 8192 : 4096, Math.floor(limit / 4)) : 4096,
+    maxTokens: agent ? Math.min(project ? 16384 : 4096, Math.floor(limit / 4)) : 4096,
     compat: {
       supportsDeveloperRole: false,
       supportsStore: false,
@@ -369,11 +371,17 @@ export async function run(request: Run, cast: Character[] = []) {
         project || writing?.mode === "edit" ? 0.2 : request.story || request.character?.title ? 0.82 : 0.7,
       maxTokens,
       samplingParams: local
-        ? { top_k: 64, top_p: 0.95, chat_template_kwargs: { enable_thinking: false } }
+        ? {
+            top_k: 64,
+            top_p: 0.95,
+            priority: request.worker ? "normal" : "foreground",
+            chat_template_kwargs: { enable_thinking: false },
+          }
         : undefined,
       fetch: ((input: RequestInfo | URL, init?: RequestInit) =>
         fetch(input, { ...init, redirect: "error" })) as typeof fetch,
     })
+  const retryable = /\b(429|502|503|529)\b|overloaded|temporarily unavailable|rate.?limit/i
   for (let round = 0; ; round++) {
     signal.throwIfAborted()
     let reply: AssistantMessage | undefined
@@ -383,34 +391,60 @@ export async function run(request: Run, cast: Character[] = []) {
       throw Error(
         "The current request and latest results exceed the working budget. Use a smaller attachment or ask for a narrower step.",
       )
-    for await (const ev of generate(Math.min(model.maxTokens, available))) {
-      if (ev.type === "done") reply = ev.message
-      if (ev.type === "text_delta" && ev.delta) {
-        emitted = true
-        request.text(ev.delta)
+    for (let attempt = 0; ; attempt++) {
+      let streamError: string | undefined
+      for await (const ev of generate(Math.min(model.maxTokens, available))) {
+        if (ev.type === "done") reply = ev.message
+        if (ev.type === "text_delta" && ev.delta) {
+          emitted = true
+          request.text(ev.delta)
+        }
+        if (writing && ev.type === "done" && ev.reason === "length")
+          throw Error("The response was cut off. Select a shorter passage and retry.")
+        if (ev.type === "error") {
+          streamError = (ev.error.errorMessage || "Generation failed.")
+            .replaceAll(apiKey, "[hidden]")
+            .slice(0, 450)
+        }
       }
-      if (writing && ev.type === "done" && ev.reason === "length")
-        throw Error("The response was cut off. Select a shorter passage and retry.")
-      if (ev.type === "error") {
-        const message = (ev.error.errorMessage || "Generation failed.")
-          .replaceAll(apiKey, "[hidden]")
-          .slice(0, 450)
-        if (request.images?.size && /vision|image|multimodal/i.test(message))
-          throw Error("The model rejected the image. Try a smaller screenshot or select a vision model.")
-        throw Error(
-          local && /connect|fetch failed/i.test(message)
-            ? "Start Flint and load a model, then retry."
-            : message,
-        )
+      if (!streamError) break
+      if (!local && !emitted && attempt < 2 && retryable.test(streamError)) {
+        const delay = (attempt + 1) * 750
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => {
+            signal.removeEventListener("abort", onAbort)
+            resolve()
+          }, delay)
+          const onAbort = () => {
+            clearTimeout(timer)
+            reject(signal.reason)
+          }
+          signal.addEventListener("abort", onAbort, { once: true })
+        })
+        signal.throwIfAborted()
+        continue
       }
+      if (request.images?.size && /vision|image|multimodal/i.test(streamError))
+        throw Error("The model rejected the image. Try a smaller screenshot or select a vision model.")
+      throw Error(
+        local && /connect|fetch failed/i.test(streamError)
+          ? "Start Flint and load a model, then retry."
+          : streamError,
+      )
     }
-    if (agent)
-      request.progress?.({ used: historySize(thread, thread.messages.length, memory(), overhead), limit })
-    if (!project || !reply) return
+    if (!project || !reply) {
+      if (agent)
+        request.progress?.({ used: historySize(thread, thread.messages.length, memory(), overhead), limit })
+      return
+    }
     if (reply.stopReason === "length")
       throw Error("The model hit its output limit. Incomplete tool calls were skipped. Try a smaller change.")
     const calls = reply.content.filter((part) => part.type === "toolCall")
-    if (!calls.length) return
+    if (!calls.length) {
+      if (agent)
+        request.progress?.({ used: historySize(thread, thread.messages.length, memory(), overhead), limit })
+      return
+    }
     if (!context.tools || calls.length > 16)
       throw Error("The model exceeded the tool limit. Review the changes before continuing.")
     if (emitted) request.text("\n\n")
@@ -418,14 +452,30 @@ export async function run(request: Run, cast: Character[] = []) {
     const batchStart = context.messages.length
     context.messages.push(reply)
     let failed = false
-    for (const call of calls) {
-      const result = await project.execute(call, failed)
+    for (let i = 0; i < calls.length;) {
+      if (project.isReadOnly(calls[i])) {
+        let j = i + 1
+        while (j < calls.length && project.isReadOnly(calls[j])) j++
+        const slice = calls.slice(i, j)
+        const results: ToolResultMessage[] =
+          slice.length === 1
+            ? [await project.execute(slice[0], failed)]
+            : await Promise.all(slice.map((call) => project.execute(call, failed)))
+        for (const result of results) {
+          failed ||= result.isError
+          context.messages.push(result)
+        }
+        i = j
+        continue
+      }
+      const result = await project.execute(calls[i], failed)
       failed ||= result.isError
       context.messages.push(result)
       if (project.denied) {
         request.text("Permission denied. Stopped this turn. Earlier changes, if any, remain on disk.")
         return
       }
+      i++
     }
     const used = Math.max(
       contextSize(context),
@@ -445,7 +495,9 @@ export async function run(request: Run, cast: Character[] = []) {
       addBackground()
       project.forgetLookups()
     }
-    fitResults(context, context.messages.lastIndexOf(reply) + 1, threshold(limit))
+    if (fitResults(context, context.messages.lastIndexOf(reply) + 1, threshold(limit))) {
+      project.forgetLookups()
+    }
     request.progress?.({ used: contextSize(context), limit })
     if (round >= 99 || project.exhausted) {
       context.tools = undefined

@@ -257,4 +257,54 @@ test("browser evaluation checks its document, exposes the exact script for conse
   ).rejects.toThrow()
   expect(await browserAction({ action: "tabs.open", url: "http://localhost:5173" }, run, allow)).toBe("Title")
   await expect(browserAction({ action: "inspect" }, run, allow)).rejects.toThrow("Unknown")
+  expect(await browserAction({ action: "snapshot", tabID: "t1", format: "interactive" }, run, allow)).toBe(
+    "Title",
+  )
+  expect(calls.at(-1)).toMatchObject({ action: "snapshot", format: "interactive" })
+  expect(await browserAction({ action: "console", tabID: "t1" }, run, allow)).toBe("Title")
+  expect(await browserAction({ action: "press", tabID: "t1", value: "Enter" }, run, allow)).toBe("Title")
+  expect(await browserAction({ action: "wait", tabID: "t1", value: "Ready" }, run, allow)).toBe("Title")
+  await expect(browserAction({ action: "wait", tabID: "t1" }, run, allow)).rejects.toThrow("selector or text")
+})
+
+test("browser screenshot attaches image content for vision models and rejects text-only models", async () => {
+  const shot = JSON.stringify({
+    mimeType: "image/jpeg",
+    data: "/9j/4AAQSkZJRg==",
+    width: 640,
+    height: 480,
+    url: url.href,
+  })
+  const activities: { msg: string; body?: string }[] = []
+  const make = (textOnly: boolean) =>
+    projectTools("/unused", {
+      signal: new AbortController().signal,
+      path: "",
+      activity: (msg, detail) => activities.push({ msg, body: detail?.body }),
+      access: "auto",
+      approve: async () => false,
+      textOnly,
+      browser: async (c) =>
+        c.action === "inspect" ? JSON.stringify({ documentID: "doc", url: url.href }) : shot,
+    })
+  const rejected = await make(true).execute({
+    type: "toolCall",
+    id: "s1",
+    name: "browser",
+    arguments: { action: "screenshot", tabID: "a1" },
+  })
+  expect(rejected.isError).toBe(true)
+  expect(rejected.content[0]).toMatchObject({ text: expect.stringContaining("only supports text") })
+  const ok = await make(false).execute({
+    type: "toolCall",
+    id: "s2",
+    name: "browser",
+    arguments: { action: "screenshot", tabID: "a1" },
+  })
+  expect(ok.isError).toBe(false)
+  expect(ok.content).toEqual([
+    { type: "text", text: expect.stringContaining("640×480") },
+    { type: "image", mimeType: "image/jpeg", data: "/9j/4AAQSkZJRg==" },
+  ])
+  expect(activities.at(-1)?.body).not.toContain("/9j/")
 })

@@ -262,13 +262,30 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
       threads.filter((t) => t.messages.at(-1)?.status === "running").map((t) => [t.id, t]),
     )
     let id: ReturnType<typeof setTimeout>
+    let polling = false
+    let pending = false
+    const schedule = (delay: number) => {
+      clearTimeout(id)
+      if (!mounted) return
+      id = setTimeout(poll, delay)
+    }
+    const wake = () => {
+      if (!mounted) return
+      if (polling) pending = true
+      else schedule(10)
+    }
     async function poll() {
+      if (polling) return
+      polling = true
+      pending = false
       try {
         await Promise.all(
           Array.from(views, async ([id, view]) => {
             const update = await api<Thread | ReplyUpdate | null>("poll", { ...cursor(view), browser })
             if (update?.kind === "update" && update.command)
-              void executeInPane(id, update.command).catch(() => report("Browser disconnected."))
+              void executeInPane(id, update.command)
+                .then(wake)
+                .catch(() => report("Browser disconnected."))
             if (!mounted) return
             report("")
             if (!update) return
@@ -280,8 +297,10 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
         )
       } catch {
         if (mounted) report("The local runner disconnected.")
+      } finally {
+        polling = false
+        if (mounted) schedule(pending ? 10 : document.hidden ? 1000 : 125)
       }
-      if (mounted) id = setTimeout(poll, document.hidden ? 1000 : 125)
     }
     void poll()
     return () => {

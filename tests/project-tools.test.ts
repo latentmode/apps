@@ -1120,3 +1120,65 @@ test("vision messages carry structured images, survive branching, and omit raw b
     },
   )
 })
+
+test("tree listing, glob/regex search, replace_all, trailing-whitespace edits and mismatch diagnostics", async () => {
+  mkdirSync(join(root, "src/nested"), { recursive: true })
+  writeFileSync(
+    join(root, "src/nested/helper.ts"),
+    "export const foo = 1\nconst bar = foo + 1   \nexport const baz = foo\n",
+  )
+  writeFileSync(join(root, "src/nested/big.ts"), "a\n".repeat(25000) + "deep-marker-999\n")
+  writeFileSync(join(root, "src/nested/notes.md"), "deep-marker-999\n")
+  const tools = projectTools(root, {
+    signal: new AbortController().signal,
+    activity: () => {},
+    approve: async () => true,
+    access: "full",
+    path: process.env.PATH!,
+  })
+  const runTool = async (name: string, args: Record<string, string | number | boolean>) => {
+    const r = await tools.execute({ id: crypto.randomUUID(), type: "toolCall", name, arguments: args })
+    return { error: r.isError, text: r.content[0].type === "text" ? r.content[0].text : "" }
+  }
+  const tree = await runTool("list_files", { depth: 3 })
+  expect(tree.text).toContain("src/nested/helper.ts")
+  const matched = await runTool("list_files", { pattern: "*.ts" })
+  expect(matched.text).toContain("src/main.ts")
+  expect(matched.text).toContain("src/nested/helper.ts")
+  expect(matched.text).not.toContain("README.md")
+  const deepSearch = await runTool("search_files", { query: "deep-marker-\\d+", regex: true, glob: "*.ts" })
+  expect(deepSearch.text).toContain("src/nested/big.ts:25001:")
+  expect(deepSearch.text).not.toContain("notes.md")
+  expect((await runTool("read_file", { path: "src" })).text).toContain("directory")
+  expect((await runTool("read_file", { path: "src/missing.ts" })).text).toContain("File not found")
+  const partial = await runTool("read_file", { path: "src/nested/helper.ts", line: 1, limit: 2 })
+  expect(partial.text).toContain("(of 4)")
+  expect(partial.text).toContain("[Continue with line 3]")
+  const multi = await runTool("edit_file", { path: "src/nested/helper.ts", old_text: "foo", new_text: "qux" })
+  expect(multi.error).toBe(true)
+  expect(multi.text).toContain("3 occurrences at lines 1, 2, 3")
+  const miss = await runTool("edit_file", {
+    path: "src/nested/helper.ts",
+    old_text: "export const foo = 999",
+    new_text: "export const foo = 2",
+  })
+  expect(miss.error).toBe(true)
+  expect(miss.text).toContain("Closest text near line 1")
+  // Trailing whitespace difference matches cleanly when unique.
+  const trimEdit = await runTool("edit_file", {
+    path: "src/nested/helper.ts",
+    old_text: "const bar = foo + 1\nexport const baz = foo",
+    new_text: "const bar = foo + 1\nexport const baz = foo * 2",
+  })
+  expect(trimEdit.error).toBe(false)
+  const all = await runTool("edit_file", {
+    path: "src/nested/helper.ts",
+    old_text: "foo",
+    new_text: "qux",
+    replace_all: true,
+  })
+  expect(all.error).toBe(false)
+  expect(readFileSync(join(root, "src/nested/helper.ts"), "utf8")).toBe(
+    "export const qux = 1\nconst bar = qux + 1\nexport const baz = qux * 2\n",
+  )
+})

@@ -7,6 +7,24 @@ type Write = (message: Packet) => void
 export type Client = { start: () => void; receive: (message: Packet) => Promise<boolean> }
 
 const info = { name: "latent-agent", version: "0.1.0" }
+function shortTarget(value: unknown, cwd?: string) {
+  if (typeof value !== "string") return ""
+  const clean = value.replace(/\s+/g, " ").trim()
+  if (!clean) return ""
+  const rel = cwd && clean.startsWith(cwd + "/") ? clean.slice(cwd.length + 1) : clean
+  return rel.length > 72 ? rel.slice(0, 69) + "…" : rel
+}
+
+function claudeActivity(block: Packet, cwd?: string) {
+  const name = String(block.name || "Tool")
+  if (["Agent", "Task"].includes(name)) return "Claude subagent"
+  const input = block.input as Packet | undefined
+  const target = shortTarget(
+    input?.file_path ?? input?.path ?? input?.pattern ?? input?.command ?? input?.url ?? input?.query,
+    cwd,
+  )
+  return target ? `${name} · ${target}` : name
+}
 function pictures(r: Run) {
   return Array.from(r.images?.values() ?? [], (url) => ({
     url,
@@ -201,11 +219,18 @@ function codex(r: Run, prompt: string, write: Write): Client {
         }
       } else if (method === "item/started") {
         if (p.item.type === "collabAgentToolCall") r.activity("Codex subagent · " + p.item.tool)
-        if (p.item.type === "commandExecution") r.activity("Running a command")
+        if (p.item.type === "commandExecution") {
+          const cmd = shortTarget(p.item.command, r.cwd)
+          r.activity(cmd ? "Run · " + cmd : "Running a command")
+        }
         if (p.item.type === "fileChange") files.set(p.item.id, detail(p.item.changes))
       } else if (method === "item/completed") {
         const item = p.item
         if (item.type === "agentMessage" && !streamed.has(item.id)) append(item.id, item.text)
+        if (item.type === "commandExecution" && typeof item.exitCode === "number" && item.exitCode !== 0) {
+          const cmd = shortTarget(item.command, r.cwd)
+          r.activity(`Command exited ${item.exitCode}${cmd ? " · " + cmd : ""}`)
+        }
         if (item.type === "fileChange" && item.status === "completed")
           r.activity("Updated " + item.changes.map((c: Packet) => c.path.split("/").pop()).join(", "))
       } else if (method === "error" && !p.willRetry) {
@@ -262,8 +287,7 @@ function claude(r: Run, prompt: string, write: Write): Client {
         partial = emitted = true
       } else if (e.type === "assistant") {
         for (const block of e.message?.content || []) {
-          if (block.type === "tool_use")
-            r.activity(["Agent", "Task"].includes(block.name) ? "Claude subagent" : String(block.name))
+          if (block.type === "tool_use") r.activity(claudeActivity(block, r.cwd))
           if (block.type === "text" && !partial && block.text) {
             r.text((emitted ? "\n\n" : "") + block.text)
             emitted = true

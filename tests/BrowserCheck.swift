@@ -84,6 +84,7 @@ struct BrowserCheck {
           precondition(value == NSWritingToolsBehavior.none.rawValue)
         }
         pane.frame = NSRect(x: 0, y: 0, width: 390, height: 600)
+        pane.layoutSubtreeIfNeeded()
         let address = CommandLine.arguments[1]
         precondition(!Browser.allowed(URL(string: "http://127.0.0.1:3300/agent")!))
         pane.open(URL(string: address)!)
@@ -96,15 +97,33 @@ struct BrowserCheck {
         }
         let html = try await run("snapshot", ["format": "html", "selector": "#result"])
         precondition(html.contains("<p id=\"result\">ready</p>"))
+        let interactive = try await run("snapshot", ["format": "interactive"])
+        precondition(interactive.contains("[h1] \"Demo\""))
+        precondition(interactive.contains("input[name=\"q\"]"))
+        precondition(interactive.contains("#apply"))
+        let found = try await run("find", ["selector": "input"])
+        precondition(found.contains("\"selector\":\"input[name=\\\"q\\\"]\"") && found.contains("\"placeholder\":\"Type\""))
         let title = try await run("evaluate", ["script": "document.title"])
         precondition(title == "Fixture")
         let secret = try await run(
           "evaluate", ["script": "typeof window.webkit?.messageHandlers?.latent"])
         precondition(secret == "undefined")
+        let cleanConsole = try await run("console")
+        precondition(cleanConsole.contains("No console errors"))
         _ = try await run("fill", ["selector": "input", "value": "value ' \""])
         _ = try await run("click", ["selector": "button"])
         let text = try await run("snapshot", ["selector": "#result"])
         precondition(text == "value ' \"")
+        let errs = try await run("console")
+        precondition(errs.contains("[error] demo-err-42"))
+        _ = try await run("fill", ["selector": "input", "value": "go"])
+        _ = try await run("press", ["selector": "input", "value": "Enter"])
+        _ = try await run("wait", ["selector": "#result", "value": "enter:go"])
+        let shot = try await run("screenshot")
+        precondition(shot.contains("\"mimeType\":\"image/jpeg\"") || shot.contains("\"mimeType\":\"image\\/jpeg\""))
+        precondition(shot.contains("\"/9j/") || shot.contains("\"\\/9j\\/"))
+        _ = try await run("fill", ["selector": "input", "value": "value ' \""])
+        _ = try await run("click", ["selector": "button"])
         let value = try await run(
           "evaluate",
           [

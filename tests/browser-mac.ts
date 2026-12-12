@@ -23,7 +23,7 @@ const server = Bun.serve({
   port: 0,
   fetch: () =>
     new Response(
-      '<!doctype html><title>Fixture</title><input><p id="result"></p><button>Apply</button><script>const p=document.querySelector("p");p.textContent="ready";document.querySelector("button").onclick=()=>p.textContent=document.querySelector("input").value;</script>',
+      '<!doctype html><title>Fixture</title><h1>Demo</h1><input name="q" placeholder="Type"><p id="result"></p><button id="apply">Apply</button><script>const p=document.querySelector("p");p.textContent="ready";const inp=document.querySelector("input");inp.addEventListener("keydown",e=>{if(e.key==="Enter")p.textContent="enter:"+inp.value});document.querySelector("button").onclick=()=>{p.textContent=inp.value;console.error("demo-err-42")};</script>',
       { headers: { "Content-Type": "text/html" } },
     ),
 })
