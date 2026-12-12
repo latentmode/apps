@@ -6,6 +6,7 @@ const compile = Bun.spawnSync(
     "-parse-as-library",
     "-swift-version",
     "5",
+    "native/WebViewConfiguration.swift",
     "native/Browser.swift",
     "native/BrowserTabs.swift",
     "native/AgentBrowser.swift",

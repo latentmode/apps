@@ -8,9 +8,54 @@ struct BrowserCheck {
     app.setActivationPolicy(.prohibited)
     Task { @MainActor in
       do {
+        let main = WKWebView(frame: NSRect(x: 0, y: 0, width: 480, height: 300), configuration: .latent())
+        let window = NSWindow(
+          contentRect: main.bounds, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = main
+        window.makeFirstResponder(main)
+        main.loadHTMLString("<textarea></textarea><input>", baseURL: nil)
+        for _ in 0..<100 {
+          if !main.isLoading, main.url != nil { break }
+          try await Task.sleep(for: .milliseconds(25))
+        }
+        // Exercise both empty and non-empty ranges, including clearing the composer
+        // after send. Query the focused view's actual input traits, not just the config.
+        for _ in 0..<10 {
+          let edited = try await main.evaluateJavaScript("""
+            (() => {
+              document.querySelector('input').focus();
+              const field = document.querySelector('textarea');
+              field.focus();
+              field.value = 'First line\\nSecond line';
+              field.setSelectionRange(0, 5);
+              field.setRangeText('Edited', 0, 5);
+              return field.value;
+            })()
+            """)
+          precondition(edited as? String == "Edited line\nSecond line")
+          let cleared = try await main.evaluateJavaScript("""
+            (() => {
+              const field = document.querySelector('textarea');
+              field.value = '';
+              field.setSelectionRange(0, 0);
+              return document.activeElement === field && field.selectionEnd === 0;
+            })()
+            """)
+          precondition(cleared as? Bool == true)
+          if #available(macOS 15.0, *), ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 27 {
+            let traits = main as? NSTextInputTraits
+            precondition(traits?.writingToolsBehavior == NSWritingToolsBehavior.none)
+          }
+        }
         let group = BrowserTabs()
         group.changed = { [weak group] in group?.visible?.updateTabs() }
         let pane = group.add()!
+        precondition(main.configuration.websiteDataStore.isPersistent)
+        precondition(!pane.page.configuration.websiteDataStore.isPersistent)
+        if #available(macOS 15.0, *), ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 27 {
+          let value = pane.page.configuration.value(forKey: "writingToolsBehavior") as? Int
+          precondition(value == NSWritingToolsBehavior.none.rawValue)
+        }
         pane.frame = NSRect(x: 0, y: 0, width: 390, height: 600)
         let address = CommandLine.arguments[1]
         precondition(!Browser.allowed(URL(string: "http://127.0.0.1:3300/agent")!))
@@ -79,7 +124,7 @@ struct BrowserCheck {
           fatalError("Allowed a stale document")
         } catch PaneError.changed {}
         print(
-          "WebKit passed. Multiple tabs, selection, hiding, limits, DOM, click, fill, JavaScript, stale document and bridge isolation."
+          "WebKit passed. Editing, empty selections, Writing Tools, multiple tabs, hiding, limits, DOM, click, fill, JavaScript, stale document and bridge isolation."
         )
         exit(0)
       } catch {

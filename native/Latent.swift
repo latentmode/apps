@@ -118,7 +118,7 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
       errorPanel("The local runner couldn’t start or be verified. Check port 3300 on this Mac.")
       return
     }
-    let config = WKWebViewConfiguration()
+    let config = WKWebViewConfiguration.latent()
     config.userContentController.add(self, name: "latent")
     if surface == "agent" {
       config.userContentController.addScriptMessageHandler(

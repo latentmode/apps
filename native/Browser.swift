@@ -16,7 +16,7 @@ import WebKit
   private var titles: NSKeyValueObservation?
 
   override init(frame: NSRect) {
-    let config = WKWebViewConfiguration()
+    let config = WKWebViewConfiguration.latent()
     config.websiteDataStore = .nonPersistent()
     page = WKWebView(frame: .zero, configuration: config)
     super.init(frame: frame)
