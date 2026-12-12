@@ -1,6 +1,6 @@
 import type { Writing } from "../protocol/manuscript"
 import { useRef, useState, useEffect, lazy, Suspense, type ReactNode } from "react"
-import { Button, Description, Dropdown, Label, Modal, Tooltip } from "@heroui/react"
+import { Button, Description, Dropdown, Label, Tooltip } from "@heroui/react"
 import { ChatConversation } from "@heroui-pro/react/chat-conversation"
 import { ChatMessage } from "@heroui-pro/react/chat-message"
 import { ChatMessageActions } from "@heroui-pro/react/chat-message-actions"
@@ -36,12 +36,14 @@ import {
   type Thread,
   type Project,
   type Character,
-  type Mode,
+  type Access,
+  accessModes,
   type Line,
   names,
   isCLI,
 } from "../protocol"
-import { Dialog, agent, IconButton, shortModel } from "./shared"
+import { AccessMenu, PermissionCard } from "../../apps/agent/Access"
+import { preference, agent, IconButton, shortModel } from "./shared"
 import { PromptSuggestion } from "@heroui-pro/react/prompt-suggestion"
 import { ChatGreeting } from "../../apps/chat/ChatGreeting"
 import { LatentMark } from "./Artwork"
@@ -129,12 +131,14 @@ export function Models({
 
 export function Bubble({
   line,
+  paused,
   branch,
   retry,
   apply,
   notify,
 }: {
   line: Line
+  paused?: boolean
   branch?: () => void
   retry?: () => void
   apply?: () => void
@@ -170,13 +174,16 @@ export function Bubble({
         </details>
       ) : null}
       <ChatMessage.Body className="responseBody">
-        {busy && !line.text ? (
+        {busy && !line.text && !paused ? (
           <ChatLoader.Dots />
         ) : line.text ? (
           <Suspense fallback={<ChatLoader.Dots />}>
             <Markdown text={line.text} streaming={busy} />
           </Suspense>
         ) : null}
+        {!busy && !line.text && !line.error && line.permissionDenied && (
+          <p className="sub">Permission denied.</p>
+        )}
         {line.error && (
           <p role="alert" className="error">
             {line.error}
@@ -227,7 +234,8 @@ export interface ConversationProps {
   select: (v: Choice) => void
   services: Services
   routerModel: string
-  send: (text: string, mode: Mode, fork?: number, writing?: Writing) => Promise<void>
+  send: (text: string, fork?: number, writing?: Writing, access?: Access) => Promise<void>
+  decide: (id: string, allow: boolean) => Promise<void>
   stop: () => void
   cast: () => void
   notify: (s: string) => void
@@ -288,9 +296,17 @@ export function Conversation(props: ConversationProps) {
   const cache = "draft." + (thread?.id || character?.id || project?.id || (agent ? "agent" : "chat"))
   const [brief, update] = useState(() => localStorage.getItem(cache) || "")
   const [attachment, attach] = useState<{ name: string; text: string }>()
-  const [mode, setMode] = useState<Mode>("plan")
+  const accessKey = "agent.access." + project?.id
+  const [access, setAccess] = useState<Access>(() => {
+    const saved = preference<Access>(accessKey, "full")
+    return accessModes.includes(saved) ? saved : "ask"
+  })
+  function changeAccess(value: Access) {
+    localStorage.setItem("latent." + accessKey, JSON.stringify(value))
+    setAccess(value)
+    focus()
+  }
   const [fork, branch] = useState<number>()
-  const [confirm, ask] = useState(false)
   const [sending, wait] = useState(false)
   const [error, fail] = useState("")
   const busy = thread?.messages.at(-1)?.status === "running"
@@ -319,15 +335,12 @@ export function Conversation(props: ConversationProps) {
   useEffect(() => {
     focus()
   }, [])
-  useEffect(() => {
-    if (!cli) setMode("plan")
-  }, [cli])
   function edit(i: number) {
     set(thread!.messages[i].text)
     branch(i)
     focus(true)
   }
-  async function submit(approved = false) {
+  async function submit() {
     if (sending || busy || !brief.trim()) return
     if (agent && !project) {
       props.startProject(false)
@@ -337,18 +350,14 @@ export function Conversation(props: ConversationProps) {
       props.settings()
       return
     }
-    if (mode === "build" && !approved) {
-      ask(true)
-      return
-    }
-    ask(false)
     wait(true)
     fail("")
     try {
       await props.send(
         brief.trim() + (attachment ? "\n\nFile: " + attachment.name + "\n" + attachment.text : ""),
-        mode,
         fork,
+        undefined,
+        cli ? access : undefined,
       )
       set("")
       attach(undefined)
@@ -429,6 +438,7 @@ export function Conversation(props: ConversationProps) {
               <Bubble
                 key={i}
                 line={line}
+                paused={!!thread?.approval}
                 notify={props.notify}
                 branch={thread && !busy ? () => edit(i) : undefined}
                 retry={!busy && i > 0 && list[i - 1].role === "user" ? () => edit(i - 1) : undefined}
@@ -441,6 +451,9 @@ export function Conversation(props: ConversationProps) {
       {(!agent || project) && (
         <div className="contentWidth writebox">
           {newChat && <ChatGreeting />}
+          {busy && thread?.approval && (
+            <PermissionCard key={thread.approval.id} request={thread.approval} decide={props.decide} />
+          )}
           {error && (
             <p className="error" role="alert">
               {error}
@@ -536,17 +549,7 @@ export function Conversation(props: ConversationProps) {
                 </PromptInput.ToolbarStart>
                 <PromptInput.ToolbarEnd>
                   {newChat && <Models {...props} />}
-                  {cli && (
-                    <button
-                      type="button"
-                      className={"mode " + mode}
-                      onClick={() => setMode(mode === "plan" ? "build" : "plan")}
-                      title={mode === "plan" ? "Switch to Build" : "Switch to Plan"}
-                    >
-                      {mode === "plan" ? "Plan" : "Build"}
-                      <ChevronDown size={13} />
-                    </button>
-                  )}
+                  {cli && <AccessMenu value={access} change={changeAccess} busy={busy || sending} />}
                   <Tooltip delay={450}>
                     <PromptInput.Send
                       aria-label={busy ? "Stop generating" : "Send message"}
@@ -562,23 +565,6 @@ export function Conversation(props: ConversationProps) {
             </PromptInput.Shell>
           </PromptInput>
         </div>
-      )}
-      {confirm && (
-        <Dialog title="Allow this build?" close={() => ask(false)}>
-          <Modal.Body>
-            <p className="sub">
-              {names[choice.engine]} can change files and run commands under its own permissions for this
-              request. Use a trusted project.
-            </p>
-            <code className="path">{project?.path}</code>
-          </Modal.Body>
-          <Modal.Footer>
-            <Button variant="ghost" onPress={() => ask(false)}>
-              Cancel
-            </Button>
-            <Button onPress={() => void submit(true)}>Allow build</Button>
-          </Modal.Footer>
-        </Dialog>
       )}
     </section>
   )

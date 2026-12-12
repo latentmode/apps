@@ -74,7 +74,7 @@ export function serve(runner: Runner, token: string, dist: string, port: number)
             return json({ key })
           }
           case "/api/state":
-            return json({ items: runner.db.forApp(data.app), services: await providerStatus() })
+            return json({ items: runner.items(data.app), services: await providerStatus() })
           case "/api/models":
             return json(await providerStatus())
           case "/api/router":
@@ -83,6 +83,8 @@ export function serve(runner: Runner, token: string, dist: string, port: number)
             return json(await runner.begin(data))
           case "/api/poll":
             return json(runner.read(data.id))
+          case "/api/permission":
+            return json(runner.decide(data.id, data.requestId, data.allow))
           case "/api/stop":
             runner.active.get(data.id)?.abort()
             return json({ ok: true })

@@ -12,7 +12,9 @@ export const names: Record<Engine, string> = {
   claude: "Claude Code",
   agy: "Antigravity",
 }
-export type Mode = "plan" | "build"
+export const accessModes = ["full", "auto", "ask"] as const
+export type Access = (typeof accessModes)[number]
+export type Approval = { id: string; title: string; detail: string }
 export type Choice = { engine: Engine; model: string }
 export type Services = { flint: string[]; router: boolean; agents: Partial<Record<Engine, boolean>> }
 export type Entry = { id: string; title: string; updated: number }
@@ -33,11 +35,13 @@ export type Line = {
   text: string
   badge?: string
   activity?: string[]
+  permissionDenied?: boolean
   status?: "running" | "stopped" | "error" | "done"
   error?: string
 }
 export type Thread = Entry & {
   kind: "thread"
+  approval?: Approval
   app: Surface
   project?: string
   character?: string
@@ -55,8 +59,7 @@ export type Send = {
   story?: string
   choice: Choice
   prompt: string
-  mode: Mode
-  confirmed?: boolean
+  access?: Access
   excerpt?: string
   fork?: number
 }

@@ -22,7 +22,6 @@ const initial: Story = {
 const request: Send = {
   app: "scenes",
   prompt: "Use green instead of blue",
-  mode: "plan",
   choice: { engine: "openrouter", model: "test" },
 }
 const patch = (...edits: unknown[]) => JSON.stringify({ edits })

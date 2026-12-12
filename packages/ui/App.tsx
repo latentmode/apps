@@ -47,7 +47,7 @@ import {
   type Snapshot,
   type Choice,
   type Send,
-  type Mode,
+  type Access,
 } from "../protocol"
 import { Conversation, type ConversationProps } from "./Conversation"
 
@@ -404,14 +404,13 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
     upsert(result)
     return result
   }
-  async function send(prompt: string, mode: Mode, fork?: number, writing?: Writing) {
+  async function send(prompt: string, fork?: number, writing?: Writing, access?: Access) {
     const data: Send = {
       app: surface,
       writing,
       prompt,
       choice,
-      mode,
-      confirmed: mode === "build",
+      access,
       thread: thread?.id,
       character: character?.id,
       story: story?.id,
@@ -435,6 +434,9 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
     services,
     routerModel,
     send,
+    decide: async (requestId, allow) => {
+      if (thread) upsert(await api<Thread>("permission", { id: thread.id, requestId, allow }))
+    },
     stop,
     startProject,
     notify: notice,
@@ -479,7 +481,12 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
     return (
       <div className={"threadRow " + (t.id === threadId && !settingsPage ? "current" : "")} key={t.id}>
         <button className="threadBtn" onClick={() => visit(t)}>
-          {t.messages.at(-1)?.status === "running" && <i className="dot" />}
+          {t.messages.at(-1)?.status === "running" && (
+            <i
+              className={t.approval ? "dot waiting" : "dot"}
+              title={t.approval ? "Permission requested" : "Working"}
+            />
+          )}
           <span className="ellipsis">{t.title}</span>
         </button>
         <IconButton label={"Manage " + t.title} onPress={() => more(t)}>

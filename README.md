@@ -6,7 +6,7 @@ Three macOS apps, one local runner. Open any app on its own. Each has its own Do
 | --- | --- | --- |
 | <img src="native/icons/chat.png" width="32" alt=""> **[Latent Chat](#latent-chat)** | Ask questions, work with attachments, and branch conversations. | [Chat](apps/chat) |
 | <img src="native/icons/scenes.png" width="32" alt=""> **[Latent Scenes](#latent-scenes)** | Create characters, roleplay, and revise a manuscript with version history. | [Scenes](apps/scenes) |
-| <img src="native/icons/agent.png" width="32" alt=""> **[Latent Agent](#latent-agent)** | Plan a task, work in a Git project, and review the diff. | [Agent](apps/agent) |
+| <img src="native/icons/agent.png" width="32" alt=""> **[Latent Agent](#latent-agent)** | Work in a Git project and review the diff alongside the conversation. | [Agent](apps/agent) |
 
 [Build and install](#build-and-install) · [Connect a model](#connect-a-model) · [Local data](#local-data-and-network) · [Development](#development)
 
@@ -37,7 +37,15 @@ In a manuscript, select a passage and choose **Edit** to revise it in place. Lea
 
 ## Latent Agent
 
-Open a trusted folder or create a Git repository in `~/Work/Latent Projects`. Each project has its own conversations. **Plan** uses the selected coding client's planning or read-only mode. **Build** asks for confirmation before each request, then uses that client's configured permissions.
+Open a trusted folder or create a Git repository in `~/Work/Latent Projects`. Describe the outcome you want. The agent decides whether to explain, plan, or make changes. Use the access menu beside Send to change permissions. Agent remembers your selection per project in this app or browser.
+
+| Access | What happens |
+| --- | --- |
+| **Full access** (default) | The client can edit files and run commands without asking, including outside the project. Use this only with trusted projects and instructions. |
+| **Auto** | The client reviews actions using its native policy. It may ask for a decision or decline an action. Availability depends on the provider and account. |
+| **Ask permission** | Review permission requests in the conversation. Choose **Allow** or **Deny** for the pending request. The client can still perform permitted reads and other trusted operations. |
+
+The selection applies to the next request. Stop a running turn before switching access. A pending permission expires when the turn ends. Stopping a turn leaves earlier changes in place.
 
 ![Latent Agent showing a coding conversation and a Git diff in the project changes pane](docs/images/agent.png)
 
@@ -69,7 +77,13 @@ Launch any app from **Applications**. The first app starts the runner and the ot
 
 The runner reads Flint's port and key from macOS preferences. A foreground runner also accepts `FLINT_PORT`, `FLINT_API_KEY`, and `OPENROUTER_API_KEY`. Flint and OpenRouter use Pi AI's OpenAI-compatible stream. In Agent they work with the conversation and attached text. Use a coding client for project tools.
 
-Agent starts a fresh command-line request in the project with recent conversation context. Detection checks that the executable exists. Each client controls account access, quotas, models, project trust, and tool permissions. Run clients only in trusted projects. Antigravity receives the prompt as a command argument, which can appear in local process listings.
+Agent starts a fresh client session in the project for each request and supplies recent conversation context. It exchanges prompts and decisions over standard input and output. Clients handle sign-in, quotas, and organization policies. The access menu is hidden for text-only providers.
+
+- **Antigravity** uses `agy acp`. Run `agy login` if prompted to sign in. Ask permission uses a temporary CLI settings folder for the turn, with explicit prompts for writes, commands, and MCP tools. It preserves existing ask and deny rules and leaves global settings unchanged.
+- **Codex** uses `codex app-server` over standard input. If the configured OpenAI model is missing from the complete account catalog, Agent uses the catalog default for that turn and records the switch under actions.
+- **Claude Code** uses its bidirectional JSON stream. The CLI receives the chosen permission mode and sends tool requests back to Agent.
+
+The provider wiring follows the [T3 Code adapters](https://github.com/pingdotgg/t3code/tree/main/apps/server/src/orchestration-v2/Adapters). Latent uses the clients installed on this Mac.
 
 ## Shortcuts and browsing
 
@@ -111,7 +125,7 @@ bun scripts/open.ts scenes
 bun scripts/open.ts agent
 ```
 
-For UI checks, build first and install Node.js and Playwright Chromium. Set `CHROMIUM` to a local Chrome executable to use that instead. The tests use an in-memory library, temporary projects, and an ephemeral loopback listener. The Agent check cancels at Build confirmation.
+For UI checks, build first and install Node.js and Playwright Chromium. Set `CHROMIUM` to a local Chrome executable to use that instead. The tests use an in-memory library, temporary projects, and an ephemeral loopback listener. The Agent UI checks use a simulated coding client to test all three access modes without submitting a hosted request.
 
 ```sh
 bunx playwright install chromium

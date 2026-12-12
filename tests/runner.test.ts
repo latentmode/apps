@@ -38,7 +38,6 @@ const send: Send = {
   app: "chat",
   prompt: "Hi",
   choice: { engine: "openrouter", model: "fixture" },
-  mode: "plan",
 }
 beforeEach(() => {
   tmp = mkdtempSync(join(tmpdir(), "latent-test-"))
@@ -141,7 +140,7 @@ test("cancel prevents duplicates and does not remove other generations", async (
   runner.active.get(t2.id)!.abort()
   await Bun.sleep(1)
 })
-test("projects stay on disk, show git changes, and require explicit Build confirmation", async () => {
+test("projects stay on disk, show git changes, and scope access to the selected agent", async () => {
   const p = project("First project", true, tmp)
   expect(() => project("../escape", true, tmp)).toThrow()
   expect(() => project("First project", true, tmp)).toThrow()
@@ -149,7 +148,7 @@ test("projects stay on disk, show git changes, and require explicit Build confir
   Bun.spawnSync(["git", "add", "note.txt"], { cwd: p.path })
   expect((await changes(p)).diff).toContain("+a sentence")
   const runner = new Runner(db, async (r) => {
-    r.text(r.build ? "edits" : "answer")
+    r.text(r.access || "answer")
   })
   const row = runner.addProject(p.path, false)
   expect(runner.addProject(p.path, false).id).toBe(row.id)
@@ -157,32 +156,68 @@ test("projects stay on disk, show git changes, and require explicit Build confir
     ...send,
     app: "agent",
     project: row.id,
-    mode: "build",
     choice: { engine: "codex", model: "" },
   }
-  await expect(runner.begin(request)).rejects.toThrow("Confirm")
-  await expect(runner.begin({ ...request, app: "chat", confirmed: true })).rejects.toThrow()
-  await expect(runner.begin({ ...request, choice: send.choice, confirmed: true })).rejects.toThrow()
-  const t = await runner.begin({ ...request, confirmed: true })
+  await expect(runner.begin(request)).rejects.toThrow("access mode")
+  await expect(runner.begin({ ...request, access: "other" as never })).rejects.toThrow("access mode")
+  await expect(runner.begin({ ...request, app: "chat", access: "full" })).rejects.toThrow()
+  await expect(runner.begin({ ...request, choice: send.choice, access: "full" })).rejects.toThrow()
+  const t = await runner.begin({ ...request, access: "full" })
   await Bun.sleep(1)
-  expect(runner.read(t.id).messages.at(-1)?.text).toBe("edits")
+  expect(runner.read(t.id).messages.at(-1)?.text).toBe("full")
   runner.remove(row.id)
   expect(db.get(t.id)).toBeUndefined()
   expect(statSync(p.path).isDirectory()).toBe(true)
 })
-test("CLI permissions and transcript keep plan and edit modes distinct", () => {
-  expect(argsFor("codex", false)).toContain("read-only")
-  expect(argsFor("codex", true)).toContain("workspace-write")
-  expect(argsFor("claude", false)).toContain("Read,Glob,Grep")
-  expect(argsFor("claude", true)).toContain("acceptEdits")
-  expect(argsFor("agy", false)).toContain("plan")
-  expect(argsFor("agy", true)).toContain("--sandbox")
+test("the current prompt sets the task and travels over stdin", () => {
+  expect(argsFor("codex", "auto")).toContain("app-server")
+  expect(argsFor("claude", "ask")).toContain("default")
+  expect(argsFor("claude", "full")).toContain("bypassPermissions")
+  expect(argsFor("claude", "auto")).toContain("auto")
+  expect(argsFor("agy", "full")).toContain("acp")
   const lines = history([
     { role: "user", text: "Hello" },
     { role: "assistant", status: "error", text: "Error", error: "No model" },
   ])
-  expect(transcript(lines, false)).toContain("Current request:\nHello")
-  expect(transcript(lines, false)).not.toContain("Error")
+  expect(transcript(lines)).toBe("Hello")
+  expect(transcript([...lines, { role: "user", text: "Continue" }])).toBe(
+    "Previous conversation:\nuser: Hello\n\nCurrent request:\nContinue",
+  )
+})
+
+test("decisions belong to one live request, survive reload, and clear on Stop", async () => {
+  const runner = new Runner(db, async (r) =>
+    r.text((await r.approve("Edit file?", "notes.md")) ? "allowed" : "denied"),
+  )
+  const project = runner.addProject(tmp, false).id
+  const request: Send = {
+    ...send,
+    app: "agent",
+    choice: { engine: "agy", model: "" },
+    project,
+    access: "ask",
+  }
+  const t = await runner.begin(request)
+  const pending = runner.read(t.id).approval!
+  expect(pending.detail).toBe("notes.md")
+  expect(runner.items("agent")).toContainEqual(runner.read(t.id))
+  expect((db.get(t.id) as Thread).approval).toBeUndefined()
+  expect(() => runner.decide(t.id, "wrong", true)).toThrow()
+  expect(() => runner.decide(t.id, pending.id, "true" as never)).toThrow()
+  expect(runner.decide(t.id, pending.id, false).approval).toBeUndefined()
+  expect(() => runner.decide(t.id, pending.id, true)).toThrow()
+  await Bun.sleep(1)
+  expect(runner.read(t.id).messages.at(-1)?.text).toBe("denied")
+  const next = await runner.begin({ ...request, access: "auto", thread: t.id })
+  const id = runner.read(next.id).approval!.id
+  expect(id).not.toBe(pending.id)
+  runner.active.get(next.id)!.abort()
+  expect(() => runner.decide(next.id, id, true)).toThrow()
+  await Bun.sleep(1)
+  expect(runner.read(t.id).messages.at(-1)?.status).toBe("stopped")
+  await runner.begin({ ...request, access: "full", thread: t.id })
+  await Bun.sleep(1)
+  expect(runner.read(t.id).messages.at(-1)?.text).toBe("allowed")
 })
 
 test("separate libraries retain legacy roleplay and writing threads, IDs and timestamps", async () => {

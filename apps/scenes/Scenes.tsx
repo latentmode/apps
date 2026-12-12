@@ -314,7 +314,7 @@ export function Manuscript({
     void run(async () => {
       const base = committed.current.updated
       track(base)
-      await chat.send(prompt, "plan", undefined, {
+      await chat.send(prompt, undefined, {
         base,
         mode: operation,
         start: selection?.[0],

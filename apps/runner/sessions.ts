@@ -1,24 +1,22 @@
 import { homedir } from "node:os"
-import type { Line } from "../../packages/protocol"
+import { basename, join } from "node:path"
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs"
+import { names, type Access, type Engine, type Line } from "../../packages/protocol"
+import { client, clientError } from "./clients"
 import { binary, path, type Run } from "./providers"
 
-// Use the user's own official clients. Credentials and policy stay with each CLI.
-export function argsFor(engine: string, build: boolean) {
+export function argsFor(engine: Engine, access: Access) {
   switch (engine) {
+    case "agy":
+      return ["acp", "--stdio"]
     case "codex":
-      return [
-        "exec",
-        "--json",
-        "--ephemeral",
-        "--sandbox",
-        build ? "workspace-write" : "read-only",
-        "--skip-git-repo-check",
-        "-",
-      ]
+      return ["app-server", "--listen", "stdio://"]
     case "claude":
       return [
         "--print",
         "--verbose",
+        "--input-format",
+        "stream-json",
         "--output-format",
         "stream-json",
         "--include-partial-messages",
@@ -26,52 +24,56 @@ export function argsFor(engine: string, build: boolean) {
         "--strict-mcp-config",
         "--disable-slash-commands",
         "--permission-mode",
-        build ? "acceptEdits" : "plan",
-        "--tools",
-        build ? "Read,Glob,Grep,Edit,Write,Bash" : "Read,Glob,Grep",
-      ]
-    case "agy":
-      return [
-        "--sandbox",
-        "--mode",
-        build ? "accept-edits" : "plan",
-        "--disable-slash-commands",
-        "--output-format",
-        "stream-json",
-        "--print",
+        { full: "bypassPermissions", auto: "auto", ask: "default" }[access],
+        "--permission-prompt-tool",
+        "stdio",
       ]
     default:
       throw Error("Unknown coding agent.")
   }
 }
-export function transcript(lines: Line[], build: boolean) {
-  const instruction = build
-    ? "Implement the request in the selected project. Explain changes and tests."
-    : "Inspect the project and answer or plan. Do not change files or perform side effects."
+export function transcript(lines: Line[]) {
   const previous = lines
     .slice(0, -1)
     .map((l) => l.role + ": " + l.text)
     .join("\n\n")
     .slice(-40000)
-  return [
-    instruction,
-    previous ? "Previous conversation:\n" + previous : "",
-    "Current request:\n" + lines.at(-1)?.text,
-  ]
-    .filter(Boolean)
-    .join("\n\n")
+  const request = lines.at(-1)?.text || ""
+  return previous ? "Previous conversation:\n" + previous + "\n\nCurrent request:\n" + request : request
 }
+
+// ACP's default mode can still write workspace files. Give Ask turns their own settings
+// subdirectory, preserving stricter rules and the normal login without mutating the user's CLI.
+export function askProfile(root = join(homedir(), ".gemini", "antigravity-cli")) {
+  let rules: { deny?: string[]; ask?: string[] } = {}
+  try {
+    rules = JSON.parse(readFileSync(join(root, "settings.json"), "utf8")).permissions || {}
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      throw Error("Could not read Antigravity permission settings. Check settings.json before retrying.")
+  }
+  const ask = [...new Set([...(rules.ask || []), "write_file(*)", "command(*)", "unsandboxed(*)", "mcp(*)"])]
+  mkdirSync(root, { recursive: true, mode: 0o700 })
+  const dir = mkdtempSync(join(root, "latent-ask-"))
+  const clean = () => rmSync(dir, { recursive: true, force: true })
+  try {
+    writeFileSync(
+      join(dir, "settings.json"),
+      JSON.stringify({ permissions: { ask, deny: rules.deny || [] } }),
+      { mode: 0o600 },
+    )
+    return { name: basename(dir), clean }
+  } catch (e) {
+    clean()
+    throw e
+  }
+}
+
+// Each client owns its sign-in. Use stdio for both the prompt and tool decisions.
 export async function runCLI(r: Run, turns: Line[]) {
   const engine = r.thread.choice.engine
   const bin = binary(engine)
-  if (!bin || !r.cwd) throw Error("Install this CLI and open a project first.")
-  const prompt = transcript(turns, r.build)
-  const args = argsFor(engine, r.build)
-  // agy's print mode takes its prompt as a flag value.
-  if (engine === "agy") {
-    args.pop()
-    args.push("--print=" + prompt)
-  }
+  if (!bin || !r.cwd || !r.access) throw Error("Install this CLI and open a project first.")
   const env: Record<string, string> = { HOME: homedir(), PATH: path, TERM: "dumb", LANG: "en_US.UTF-8" }
   for (const key of [
     "TMPDIR",
@@ -84,94 +86,125 @@ export async function runCLI(r: Run, turns: Line[]) {
   ]) {
     if (process.env[key]) env[key] = process.env[key]!
   }
-  const proc = Bun.spawn([bin, ...args], {
-    cwd: r.cwd,
-    env,
-    stdin: engine === "agy" ? "ignore" : new TextEncoder().encode(prompt),
-    stdout: "pipe",
-    stderr: "pipe",
-  })
-  const cancel = () => {
-    proc.kill("SIGTERM")
+  const args = argsFor(engine, r.access)
+  const profile = engine === "agy" && r.access === "ask" ? askProfile() : undefined
+  if (profile) args.push("--cli_dir_name", profile.name)
+  try {
+    await exchange(r, transcript(turns), [bin, ...args], env)
+  } finally {
+    profile?.clean()
   }
+}
+
+async function exchange(r: Run, prompt: string, cmd: string[], env: Record<string, string>) {
+  const proc = Bun.spawn(cmd, { cwd: r.cwd, env, stdin: "pipe", stdout: "pipe", stderr: "pipe" })
+  let expired = false
+  let kill: ReturnType<typeof setTimeout> | undefined
+  const cancel = () => {
+    if (proc.exitCode !== null || kill) return
+    proc.kill("SIGTERM")
+    kill = setTimeout(() => {
+      if (proc.exitCode === null) proc.kill("SIGKILL")
+    }, 1500)
+  }
+  const timeout = setTimeout(() => {
+    expired = true
+    cancel()
+  }, 10 * 60_000)
   r.signal.addEventListener("abort", cancel, { once: true })
-  if (r.signal.aborted) cancel()
   let stderr = ""
   const errors = (async () => {
-    for await (const data of proc.stderr) stderr = (stderr + new TextDecoder().decode(data)).slice(-1024)
+    const decoder = new TextDecoder()
+    for await (const chunk of proc.stderr)
+      stderr = (stderr + decoder.decode(chunk, { stream: true })).slice(-4096)
   })()
-  let emitted = false,
-    partial = false,
-    failure = ""
-  function onLine(raw: string) {
-    if (!raw.trim()) return
-    let e
+  let emitted = false
+  const connection = client(
+    {
+      ...r,
+      text(s) {
+        if (s.trim()) emitted = true
+        r.text(s)
+      },
+      async approve(title, detail) {
+        if (r.access !== "full" && detail.length > 100_000)
+          throw Error("The requested action is too large to review. Break the task into smaller steps.")
+        // A closed client must not leave a live prompt in the UI.
+        return Promise.race([
+          r.approve(title, detail),
+          proc.exited.then(() => {
+            throw Error("The client closed while waiting for permission.")
+          }),
+        ])
+      },
+    },
+    prompt,
+    (message) => {
+      if (r.signal.aborted) return
+      proc.stdin.write(JSON.stringify(message) + "\n")
+      proc.stdin.flush()
+    },
+  )
+  async function receive(line: string) {
+    if (!line.trim()) return false
+    let message
     try {
-      e = JSON.parse(raw)
+      message = JSON.parse(line)
     } catch {
-      return
+      return false
     }
-    if (e.type === "error" || e.type === "turn.failed" || e.is_error || e.status === "ERROR")
-      failure = String(
-        e.error?.message || e.message || e.result || "Agent failed. Check its CLI sign-in.",
-      ).slice(0, 450)
-    const item = e.item
-    if (e.type === "item.started" && item?.type === "command_execution") r.activity("Running a command")
-    if (e.type === "item.completed") {
-      if (item?.type === "file_change")
-        r.activity(
-          "Updated " + (item.changes || []).map((c: { path: string }) => c.path.split("/").pop()).join(", "),
-        )
-      if (item?.type === "agent_message" && item.text) {
-        r.text((emitted ? "\n\n" : "") + item.text)
-        emitted = true
-      }
-    }
-    if (e.type === "stream_event" && e.event?.delta?.type === "text_delta") {
-      r.text(e.event.delta.text)
-      partial = emitted = true
-    }
-    if (e.type === "assistant") {
-      for (const block of e.message?.content || []) {
-        if (block.type === "tool_use") r.activity(String(block.name))
-        if (block.type === "text" && !partial && block.text) {
-          r.text((emitted ? "\n\n" : "") + block.text)
-          emitted = true
-        }
-      }
-      partial = false
-    }
-    if (e.type === "result" && !emitted && !e.is_error) {
-      const result = e.result || e.response
-      if (typeof result === "string") {
-        r.text(result)
-        emitted = true
-      }
-    }
+    if (!message || typeof message !== "object") return false
+    return connection.receive(message)
   }
   try {
+    r.signal.throwIfAborted()
+    connection.start()
     const decoder = new TextDecoder()
-    let pending = ""
-    for await (const data of proc.stdout) {
-      pending += decoder.decode(data, { stream: true })
+    let pending = "",
+      done = false
+    for await (const chunk of proc.stdout) {
+      timeout.refresh()
+      pending += decoder.decode(chunk, { stream: true })
       const rows = pending.split("\n")
       pending = rows.pop()!
-      for (const line of rows) onLine(line)
-      if (pending.length > 8_000_000) throw Error("Agent response was too large.")
+      for (const line of rows) {
+        if (await receive(line)) {
+          done = true
+          break
+        }
+      }
+      if (done || r.signal.aborted) break
+      if (pending.length > 8_000_000) throw Error("The client sent too large a response.")
     }
-    onLine(pending + decoder.decode())
-    await errors
-    const code = await proc.exited
-    if (!r.signal.aborted && (failure || code !== 0 || !emitted)) {
-      throw Error(
-        failure ||
-          (/login|auth|sign in/i.test(stderr)
-            ? "Sign in using the official CLI first."
-            : "The agent returned no answer. Check the CLI version, sign-in and project trust."),
+    if (!done) done = await receive(pending + decoder.decode())
+    if (!done) {
+      await errors
+      const code = await proc.exited
+      throw clientError(
+        r,
+        stderr,
+        "The connection closed before the turn finished (exit " +
+          (code ?? proc.signalCode) +
+          "). Check the CLI in Terminal.",
       )
     }
+    if (!emitted && !r.thread.messages.at(-1)?.permissionDenied)
+      throw Error("The turn finished without a message. Check Project changes before retrying.")
+  } catch (e) {
+    if (!r.signal.aborted) {
+      const error = e instanceof Error ? e.message : "Connection failed."
+      if (expired) throw Error("The client was idle for ten minutes. Retry the request.")
+      if (error.startsWith("Sign in from Terminal") || error.startsWith(names[r.thread.choice.engine]))
+        throw e
+      throw clientError(r, error)
+    }
   } finally {
+    clearTimeout(timeout)
     r.signal.removeEventListener("abort", cancel)
-    if (proc.exitCode === null) cancel()
+    proc.stdin.end()
+    cancel()
+    await proc.exited
+    clearTimeout(kill)
+    await errors
   }
 }

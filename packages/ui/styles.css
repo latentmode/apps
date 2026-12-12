@@ -182,7 +182,6 @@ small,
 .computer,
 .projectTitle,
 .searchRow,
-.mode,
 .personaLabel {
   display: flex;
   align-items: center;
@@ -219,7 +218,6 @@ small,
 .minor:hover,
 .computer:hover,
 .searchRow:hover,
-.mode:hover,
 .personaLabel:hover {
   background: var(--latent-hover);
 }
@@ -774,16 +772,66 @@ small,
   border-radius: 14px;
   font-size: 13px;
 }
-.mode {
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 490;
-  padding: 6px 9px;
+.composer .accessTrigger {
+  gap: 6px;
   color: var(--ghost);
-  border-radius: 9px;
+  padding: 0 8px;
+  letter-spacing: 0;
+  font-size: 12px;
 }
-.mode.build {
-  color: var(--purple);
+[data-access="full"] .lucide-shield-off,
+.dot.waiting {
+  color: var(--warning);
+}
+.dot.waiting {
+  background: currentColor;
+}
+.accessMenu {
+  width: min(304px, calc(100vw - 28px));
+}
+.accessMenu [data-access] {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px;
+}
+.accessMenu [data-access] > .flex {
+  min-width: 0;
+  flex: 1;
+}
+.accessMenu [data-access] > svg {
+  margin-top: 2px;
+}
+.accessMenu [data-slot="description"] {
+  white-space: normal;
+}
+.permissionCard {
+  margin: 0 0 10px;
+  max-height: 38vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.permissionCard pre {
+  font:
+    12px/1.55 ui-monospace,
+    monospace;
+  background: var(--canvas);
+  border-radius: 10px;
+  white-space: pre-wrap;
+  max-height: 18vh;
+  padding: 10px 12px;
+  overflow: auto;
+}
+.permissionCard [data-slot="approval-card-footer"] {
+  justify-content: flex-end;
+}
+@container (max-width: 435px) {
+  .composer .accessTrigger span {
+    display: none;
+  }
+  .agent .composer .prompt-input__toolbar-end {
+    gap: 4px;
+  }
 }
 .strip {
   display: flex;
@@ -1425,6 +1473,7 @@ small,
   flex-basis: 72px;
   padding-top: 9px;
 }
+.accessMenu,
 .ideaMenu,
 .model-selector__popover,
 .select__popover {
@@ -1433,6 +1482,7 @@ small,
     0 8px 38px #0002,
     0 0 0 1px var(--stroke);
 }
+.dark .accessMenu,
 .dark .ideaMenu,
 .dark .model-selector__popover,
 .dark .select__popover {

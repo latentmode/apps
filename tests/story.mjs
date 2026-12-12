@@ -170,7 +170,6 @@ try {
       app: "scenes",
       prompt: "An older request",
       story: legacy.id,
-      mode: "plan",
       choice: { engine: "flint", model: "Sample model" },
     })
     await p.reload()

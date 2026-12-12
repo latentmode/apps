@@ -2,7 +2,7 @@ import type { Writing } from "../../packages/protocol/manuscript"
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript"
 import { homedir } from "node:os"
 import type { Context, Model } from "@earendil-works/pi-ai"
-import type { Character, Engine, Line, Services, Story, Thread } from "../../packages/protocol"
+import type { Access, Character, Engine, Line, Services, Story, Thread } from "../../packages/protocol"
 import { isCLI } from "../../packages/protocol"
 import { runCLI } from "./sessions"
 
@@ -62,7 +62,8 @@ export interface Run {
   story?: Story
   cwd?: string
   excerpt?: string
-  build: boolean
+  access?: Access
+  approve: (title: string, detail: string) => Promise<boolean>
   signal: AbortSignal
   text: (delta: string) => void
   activity: (text: string) => void

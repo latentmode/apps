@@ -1,5 +1,8 @@
 import { proposedText, validateWriting } from "../../packages/protocol/manuscript"
 import {
+  accessModes,
+  type Approval,
+  type Surface,
   engines,
   surfaces,
   uid,
@@ -24,6 +27,7 @@ function clean(v: unknown, limit: number, required = false) {
 
 export class Runner {
   active = new Map<string, AbortController>()
+  private pending = new Map<string, { request: Approval; finish: (allow: boolean) => void }>()
   constructor(
     public db: Library,
     private generate = run,
@@ -123,8 +127,47 @@ export class Runner {
     }
     this.db.remove(id)
   }
+  // Permission prompts live only for the running operation. Never serialize tool inputs to SQLite.
+  private withApproval(t: Thread) {
+    const approval = this.pending.get(t.id)?.request
+    return approval ? { ...t, approval } : t
+  }
+  items(app: Surface) {
+    return this.db.forApp(app).map((item) => (item.kind === "thread" ? this.withApproval(item) : item))
+  }
   read(id: string) {
-    return this.item(id, "thread")
+    return this.withApproval(this.item(id, "thread"))
+  }
+  decide(id: string, requestId: string, allow: boolean) {
+    const pending = this.pending.get(id)
+    if (!pending || pending.request.id !== requestId || typeof allow !== "boolean")
+      throw Error("This permission request is no longer active.")
+    pending.finish(allow)
+    return this.read(id)
+  }
+  private ask(thread: Thread, signal: AbortSignal, title: string, detail: string) {
+    if (signal.aborted) return Promise.resolve(false)
+    if (this.pending.has(thread.id)) throw Error("A permission request is already pending.")
+    return new Promise<boolean>((resolve) => {
+      const cancel = () => finish(false)
+      const finish = (allow: boolean) => {
+        signal.removeEventListener("abort", cancel)
+        this.pending.delete(thread.id)
+        if (!signal.aborted) {
+          const line = thread.messages.at(-1)!
+          line.permissionDenied = !allow
+          line.activity = [
+            ...(line.activity || []),
+            allow ? "Permission granted" : "Permission denied",
+          ].slice(-25)
+        }
+        this.db.put(thread)
+        resolve(allow)
+      }
+      this.pending.set(thread.id, { request: { id: uid(), title, detail }, finish })
+      signal.addEventListener("abort", cancel, { once: true })
+      this.db.put(thread)
+    })
   }
   rename(id: string, title: string) {
     if (this.active.has(id)) throw Error("Wait until the reply finishes.")
@@ -134,9 +177,8 @@ export class Runner {
     return changes(this.item(id, "project"))
   }
   async begin(b: Send) {
-    const { app, choice, mode } = b
-    if (!surfaces.includes(app) || !engines.includes(choice.engine) || !["plan", "build"].includes(mode))
-      throw Error("Unknown request.")
+    const { app, choice, access } = b
+    if (!surfaces.includes(app) || !engines.includes(choice.engine)) throw Error("Unknown request.")
     if (!isCLI(choice.engine)) {
       clean(choice.model, 255, true)
       if (choice.engine === "flint" && !(await localModels()).includes(choice.model))
@@ -147,8 +189,9 @@ export class Runner {
     if (app === "scenes" && ((!b.character && !b.story && !b.thread) || (b.character && b.story))) {
       throw Error("Choose a character or a story.")
     }
-    if (mode === "build" && (!isCLI(choice.engine) || app !== "agent" || b.confirmed !== true))
-      throw Error("Confirm project edits first.")
+    // An older window sending Plan or Build must never silently acquire full access.
+    if (isCLI(choice.engine) ? !access || !accessModes.includes(access) : access !== undefined)
+      throw Error("Choose an access mode in Latent Agent. Reload older windows first.")
     const prompt = clean(b.prompt, 140000, true).trim()
     const prev = b.thread ? this.read(b.thread) : undefined
     if (
@@ -213,7 +256,9 @@ export class Runner {
         story,
         character,
         signal: controller.signal,
-        build: mode === "build",
+        access,
+        approve: (title, detail) =>
+          access === "full" ? Promise.resolve(true) : this.ask(thread, controller.signal, title, detail),
         text: (part) => {
           line.text += part
           checkpoint()
@@ -226,7 +271,8 @@ export class Runner {
       cast,
     )
       .then(() => {
-        if (!line.text.trim()) throw Error("No text returned. Try a different model or shorten the prompt.")
+        if (!line.text.trim() && !line.permissionDenied)
+          throw Error("No text returned. Try a different model or shorten the prompt.")
         line.status = "done"
       })
       .catch((e) => {
@@ -238,12 +284,13 @@ export class Runner {
           line.status = "stopped"
           line.error = "Stopped"
         }
+        this.pending.get(thread.id)?.finish(false)
         this.active.delete(thread.id)
         this.db.put(thread)
       })
     // The provider may finish between begin() and HTTP serialization. Keep
     // the response at its running checkpoint until the final save is polled.
-    return { ...thread, messages: [...messages.slice(0, -1), { ...line }] }
+    return this.withApproval({ ...thread, messages: [...messages.slice(0, -1), { ...line }] })
   }
 }
 

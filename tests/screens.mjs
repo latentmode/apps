@@ -14,8 +14,14 @@ const test = spawn(
 import {serve} from "./apps/runner/http";
 import {Library} from "./apps/runner/db";
 import {Runner} from "./apps/runner/runner";
+import {run} from "./apps/runner/providers";
+const generate = async (r, cast) => {
+  if (r.thread.app !== "agent") return run(r,cast)
+  const ok = await r.approve("Save notes.md?", "Write a new file in this project.")
+  r.text(r.access + (ok ? " allowed" : " denied"))
+}
 const token=crypto.randomUUID().replaceAll("-","").repeat(2)
-const server=serve(new Runner(new Library(":memory:")),token,process.env.LATENT_TEST_DIST||"./dist",0);
+const server=serve(new Runner(new Library(":memory:"), generate),token,process.env.LATENT_TEST_DIST||"./dist",0);
 console.log(server.port,token)
 `,
   ],
@@ -184,6 +190,12 @@ try {
   await btn("Settings").click()
   await p.getByText("Dark", { exact: true }).click()
   await btn("Save").click()
+  await p.route("**/api/state", async (route) => {
+    const snapshot = await (await route.fetch()).json()
+    snapshot.services.agents.codex = true
+    snapshot.services.agents.agy = true
+    await route.fulfill({ json: snapshot })
+  })
   await open("agent")
   await snap("agent")
   await btn("Open folder").click()
@@ -195,15 +207,41 @@ try {
   await snap("picker")
   await opaque(".model-selector__popover")
   await p.keyboard.press("Escape")
-  if (await p.locator(".mode").count()) {
-    await input.fill("A local test that must wait for confirmation")
-    await btn("Plan").click()
-    await input.press("Enter")
-    await btn("Allow build").waitFor()
-    await btn("Cancel").click()
-    assert.match(await input.inputValue(), /wait for confirmation/)
-    await input.fill("")
+  const access = p.locator(".accessTrigger")
+  await btn("Access mode, Full access").waitFor()
+  assert.equal(await btn("Plan").count(), 0)
+  await input.fill("Run with full access")
+  await input.press("Enter")
+  await p.getByText("full allowed", { exact: true }).waitFor()
+  await access.click()
+  await opaque(".accessMenu")
+  await snap("access-menu")
+  const chooseAccess = async (label) => {
+    await p.locator(".accessMenu [data-access]").filter({ hasText: label }).click()
+    await btn("Access mode, " + label).waitFor()
   }
+  await chooseAccess("Ask permission")
+  await input.fill("Write a note")
+  await input.press("Enter")
+  await btn("Deny").waitFor()
+  await p.getByText("Save notes.md?").waitFor()
+  await snap("permission")
+  await btn("Deny").click()
+  await p.getByText("ask denied", { exact: true }).waitFor()
+  await access.click()
+  await chooseAccess("Auto")
+  await input.fill("Write a note again")
+  await input.press("Enter")
+  await btn("Allow").click()
+  await p.getByText("auto allowed", { exact: true }).waitFor()
+  await p.setViewportSize({ width: 340, height: 690 })
+  await access.click()
+  await snap("access-small")
+  const bounds = await p.locator(".accessMenu").boundingBox()
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 340)
+  await p.keyboard.press("Escape")
+  await p.setViewportSize({ width: 1080, height: 724 })
+  await p.unroute("**/api/state")
   await btn("Project changes").click()
   await p.getByText(/Open a Git/).waitFor()
   await snap("review")
