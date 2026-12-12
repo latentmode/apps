@@ -68,8 +68,20 @@ export async function localSummary(preferred?: string): Promise<SummaryTarget | 
   const model = preferred && models.includes(preferred) ? preferred : models[0]
   return model ? { ...flint(), model, local: true } : undefined
 }
-export async function localModels() {
-  const { url, key } = flint()
+// Visible windows share discovery work. A send, foreground refresh or compaction
+// always reads current preferences and validates the live model list.
+let discovery: { until: number; list: Promise<string[]> } | undefined
+let settings: { until: number; connection: ReturnType<typeof flint> } | undefined
+export async function localModels(background = false) {
+  const now = performance.now()
+  if (background && discovery && now < discovery.until) return discovery.list
+  if (!background || !settings || now >= settings.until)
+    settings = { until: now + 15000, connection: flint() }
+  const list = readModels(settings.connection)
+  discovery = { until: now + 1500, list }
+  return list
+}
+async function readModels({ url, key }: ReturnType<typeof flint>) {
   try {
     const res = await fetch(url + "/models", {
       headers: { Authorization: "Bearer " + key },
@@ -85,7 +97,11 @@ export async function localModels() {
       const limit = m.context_length ?? m.max_model_len
       if (limit && Number.isSafeInteger(limit) && limit > 0) windows.set(m.id, limit)
     }
-    return body.data.map((m) => m.id).filter((m) => typeof m === "string" && m.length < 256)
+    return [
+      ...new Set(
+        body.data.map((m) => m.id).filter((m) => typeof m === "string" && m.trim() && m.length < 256),
+      ),
+    ]
   } catch {
     return []
   }

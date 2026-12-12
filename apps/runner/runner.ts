@@ -268,9 +268,10 @@ export class Runner {
     const { app, choice, access } = b
     if (!surfaces.includes(app) || !engines.includes(choice.engine)) throw Error("Unknown request.")
     if (!isCLI(choice.engine)) {
+      if (choice.engine === "flint" && !choice.model) throw Error("Load a model in Flint to continue.")
       clean(choice.model, 255, true)
       if (choice.engine === "flint" && !(await localModels()).includes(choice.model))
-        throw Error("Start Flint, load the model, and refresh the model list.")
+        throw Error("Flint’s model changed or went offline. Check the model picker and try again.")
     }
     if (app !== "agent" && (isCLI(choice.engine) || b.project)) throw Error("Use coding clients in Agent.")
     if (app !== "scenes" && (b.character || b.story || b.writing)) throw Error("Open this in Latent Scenes.")

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react"
 import { Button, Input, Label, TextField } from "@heroui/react"
 import { Segment } from "@heroui-pro/react/segment"
-import { ArrowLeft, Check, Moon, PanelLeft, RefreshCw, Sun } from "lucide-react"
+import { ArrowLeft, Moon, PanelLeft, Sun } from "lucide-react"
 import { names, type Services } from "../protocol"
-import { api, appName, IconButton, shortModel } from "./shared"
+import { api, appName, IconButton } from "./shared"
 
 type Props = {
   back: () => void
@@ -31,9 +31,8 @@ export function ModelSettings({
   const [key, setKey] = useState("")
   const [modelId, setModelId] = useState(model)
   const [remove, setRemove] = useState(false)
-  const [busy, setBusy] = useState<"save" | "refresh" | null>(null)
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
-  const [refreshed, setRefreshed] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const local = services.flint[0]
   const missingModel = Boolean(key.trim() && !modelId.trim())
@@ -47,21 +46,9 @@ export function ModelSettings({
     }
   }, [])
 
-  async function refresh() {
-    setError("")
-    setBusy("refresh")
-    try {
-      update(await api<Services>("models"))
-      setRefreshed(true)
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setBusy(null)
-    }
-  }
   async function save() {
     if (busy || missingModel) return
-    setBusy("save")
+    setBusy(true)
     setError("")
     try {
       if (remove || key.trim()) update(await api<Services>("router", { key: remove ? "" : key.trim() }))
@@ -70,7 +57,7 @@ export function ModelSettings({
     } catch (e) {
       setError((e as Error).message)
     } finally {
-      setBusy(null)
+      setBusy(false)
     }
   }
   return (
@@ -89,14 +76,7 @@ export function ModelSettings({
               <PanelLeft />
             </IconButton>
           </span>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="backTo"
-            onPress={back}
-            isDisabled={busy === "save"}
-          >
+          <Button type="button" size="sm" variant="ghost" className="backTo" onPress={back} isDisabled={busy}>
             <ArrowLeft size={16} /> Back to {previous}
           </Button>
         </div>
@@ -104,8 +84,8 @@ export function ModelSettings({
           size="sm"
           type="submit"
           className="savePrefs"
-          isDisabled={!!busy || missingModel}
-          isPending={busy === "save"}
+          isDisabled={busy || missingModel}
+          isPending={busy}
         >
           Save
         </Button>
@@ -134,25 +114,7 @@ export function ModelSettings({
             </Segment>
           </section>
           <section aria-labelledby="local-title">
-            <div className="prefRow">
-              <h2 id="local-title">{previous === "Agent" ? "Connections" : "Local model"}</h2>
-              <Button
-                size="sm"
-                variant="ghost"
-                type="button"
-                className="refreshPrefs"
-                aria-label="Refresh connections"
-                isDisabled={!!busy}
-                onPress={refresh}
-              >
-                {refreshed && busy !== "refresh" ? (
-                  <Check size={15} />
-                ) : (
-                  <RefreshCw size={14} className={busy === "refresh" ? "animate-spin" : ""} />
-                )}
-                {busy === "refresh" ? "Refreshing" : refreshed ? "Refreshed" : "Refresh"}
-              </Button>
-            </div>
+            <h2 id="local-title">{previous === "Agent" ? "Connections" : "Local model"}</h2>
             {previous === "Agent" && (
               <div className="clientList">
                 {(["codex", "claude", "agy"] as const).map((engine) => (
@@ -182,9 +144,7 @@ export function ModelSettings({
               </svg>
               <div className="grow">
                 <strong>Flint</strong>
-                <p className="sub ellipsis" title={local}>
-                  {local ? shortModel(local) : "Load a model in Flint, then refresh."}
-                </p>
+                <p className="sub">{local || "Load a model in Flint. It will appear here automatically."}</p>
               </div>
               <span className="connection">
                 <i className={local ? "dot" : "dot off"} />
@@ -193,7 +153,8 @@ export function ModelSettings({
             </div>
             {previous === "Agent" && (
               <p className="sub clientHint">
-                Sign in with each coding client in Terminal. Flint and OpenRouter provide text replies only.
+                Sign in with each coding client in Terminal. Flint can use project tools. OpenRouter needs
+                sharing enabled for each request.
               </p>
             )}
           </section>
@@ -218,7 +179,7 @@ export function ModelSettings({
               Optional. Only requests using OpenRouter are sent to it. Usage may incur charges.
             </p>
             <div className="prefFields">
-              <TextField type="password" value={key} onChange={setKey} isDisabled={remove || !!busy}>
+              <TextField type="password" value={key} onChange={setKey} isDisabled={remove || busy}>
                 <Label>API key</Label>
                 <Input
                   autoComplete="off"
@@ -226,7 +187,7 @@ export function ModelSettings({
                   maxLength={500}
                 />
               </TextField>
-              <TextField value={modelId} onChange={setModelId} isDisabled={!!busy} isInvalid={missingModel}>
+              <TextField value={modelId} onChange={setModelId} isDisabled={busy} isInvalid={missingModel}>
                 <Label>Model ID</Label>
                 <Input
                   autoComplete="off"

@@ -183,6 +183,39 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
     window.addEventListener("focus", refresh)
     return () => window.removeEventListener("focus", refresh)
   }, [])
+  // Poll only Flint. Re-reading the library or Keychain every few seconds
+  // would be expensive, especially with all three apps open.
+  useEffect(() => {
+    if (!loaded) return
+    let timer: ReturnType<typeof setTimeout>
+    let disposed = false
+    let checking = false
+    async function sync() {
+      clearTimeout(timer)
+      if (document.hidden || checking) return
+      checking = true
+      try {
+        const { flint } = await api<Pick<Services, "flint">>("models", { localOnly: true })
+        if (
+          !disposed &&
+          (flint.length !== services.flint.length || flint.some((id, i) => id !== services.flint[i]))
+        )
+          configure((current) => (current === services ? { ...current, flint } : current))
+      } catch {
+        // Preserve the last known list while the runner reconnects.
+      } finally {
+        checking = false
+        if (!disposed && !document.hidden) timer = setTimeout(sync, 3000)
+      }
+    }
+    if (!document.hidden) timer = setTimeout(sync, 3000)
+    document.addEventListener("visibilitychange", sync)
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+      document.removeEventListener("visibilitychange", sync)
+    }
+  }, [loaded, services])
   useEffect(() => {
     document.documentElement.className = theme
     native?.postMessage({ action: "theme", theme })
@@ -256,7 +289,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
     }
   }, [active])
   const choice: Choice =
-    prefer.engine === "flint" && !prefer.model
+    prefer.engine === "flint" && !services.flint.includes(prefer.model)
       ? { engine: "flint", model: services.flint[0] || "" }
       : prefer.engine === "openrouter"
         ? { engine: "openrouter", model: routerModel }

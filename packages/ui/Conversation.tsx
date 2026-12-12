@@ -66,20 +66,28 @@ export function Models({
   const rows: {
     id: string
     name: string
+    shortName: string
     provider: string
     isDisabled?: boolean
     icon: ReactNode
     choice: Choice
   }[] = []
-  function row(engine: Engine, model: string, name: string, provider: string, icon: ReactNode, off = false) {
-    rows.push({ id: engine + ":" + model, choice: { engine, model }, name, provider, isDisabled: off, icon })
+  function row(engine: Engine, model: string, provider: string, icon: ReactNode, off = false) {
+    rows.push({
+      id: engine + ":" + model,
+      choice: { engine, model },
+      name: model || names[engine],
+      shortName: model ? shortModel(model) : names[engine],
+      provider,
+      isDisabled: off,
+      icon,
+    })
   }
   if (agent)
     for (const cli of ["codex", "claude", "agy"] as const)
-      row(cli, "", names[cli], "Installed agents", <TerminalSquare size={16} />, !services.agents[cli])
-  for (const id of services.flint) row("flint", id, shortModel(id), "Local · Flint", <Cpu size={16} />)
-  if (services.router && routerModel)
-    row("openrouter", routerModel, shortModel(routerModel), "OpenRouter", <Globe size={16} />)
+      row(cli, "", "Installed agents", <TerminalSquare size={16} />, !services.agents[cli])
+  for (const id of services.flint) row("flint", id, "Local · Flint", <Cpu size={16} />)
+  if (services.router && routerModel) row("openrouter", routerModel, "OpenRouter", <Globe size={16} />)
   const active = rows.find(
     (r) => r.choice.engine === choice.engine && r.choice.model === choice.model && !r.isDisabled,
   )
@@ -108,12 +116,17 @@ export function Models({
         if (row) select(row.choice)
       }}
     >
-      <ModelSelector.Trigger className="pick" variant="ghost" size="sm">
-        <span className="pickIcon">{active?.icon}</span>
-        <span className="ellipsis">{active?.name || "Choose model"}</span>
-        <ChevronDown size={13} />
-      </ModelSelector.Trigger>
-      <ModelSelector.Popover placement="top start" className="min-w-[246px]">
+      <Tooltip delay={300} closeDelay={0} isDisabled={!active?.choice.model}>
+        <ModelSelector.Trigger className="pick" variant="ghost" size="sm">
+          <span className="pickIcon">{active?.icon}</span>
+          <span className="ellipsis">
+            {active?.shortName || (choice.engine === "flint" ? "Flint offline" : "Choose model")}
+          </span>
+          <ChevronDown size={13} />
+        </ModelSelector.Trigger>
+        <Tooltip.Content className="modelID">{active?.choice.model}</Tooltip.Content>
+      </Tooltip>
+      <ModelSelector.Popover placement="top start">
         <ModelSelector.List>
           {[...new Set(rows.map((r) => r.provider))].map((group) => (
             <ModelSelector.Group key={group} title={group}>
@@ -125,6 +138,13 @@ export function Models({
             </ModelSelector.Group>
           ))}
         </ModelSelector.List>
+        <ModelSelector.Detail className="modelInfo">
+          {({ model }) =>
+            rows.find((row) => row.id === model.id)?.choice.model ? (
+              <span className="modelID">{model.name}</span>
+            ) : null
+          }
+        </ModelSelector.Detail>
       </ModelSelector.Popover>
     </ModelSelector>
   )
@@ -234,17 +254,20 @@ export function Bubble({
               </Button>
             )}
             {fallback && (
-              <Button
-                className="modelNote"
-                size="sm"
-                variant="ghost"
-                aria-expanded={details}
-                aria-label={"Model details, " + fallback.used}
-                onPress={() => toggle(!details)}
-              >
-                <Info size={12} aria-hidden />
-                <span className="ellipsis">{fallback.used}</span>
-              </Button>
+              <Tooltip delay={300} closeDelay={0}>
+                <Button
+                  className="modelNote"
+                  size="sm"
+                  variant="ghost"
+                  aria-expanded={details}
+                  aria-label={"Model details, " + fallback.used}
+                  onPress={() => toggle(!details)}
+                >
+                  <Info size={12} aria-hidden />
+                  <span className="ellipsis">{fallback.used}</span>
+                </Button>
+                <Tooltip.Content className="modelID">{fallback.used}</Tooltip.Content>
+              </Tooltip>
             )}
           </ChatMessageActions>
         )}

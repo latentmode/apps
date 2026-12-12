@@ -535,6 +535,36 @@ small,
   width: 14px;
   height: 14px;
 }
+.modelID {
+  max-width: min(380px, calc(100vw - 32px));
+  overflow-wrap: anywhere;
+  white-space: normal;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.modelInfo {
+  --model-selector-detail-width: 224px;
+  padding: 8px 12px;
+  color: var(--strong);
+  background: var(--overlay);
+}
+.model-selector__popover {
+  --model-selector-popover-width: 316px;
+}
+/* When a side tooltip would fall outside the window, show the entire ID in the row. */
+@media (max-width: 800px), (hover: none) {
+  .modelInfo {
+    display: none;
+  }
+  .model-selector__item {
+    height: auto;
+    padding-block: 8px;
+  }
+  .model-selector__item-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 /* Keep the prompt and its shortcuts together, including when the review pane is open. */
 .fresh {
   justify-content: safe center;
@@ -1202,13 +1232,11 @@ small,
 .settingsPage .top {
   padding-inline: 16px 21px;
 }
-.settingsPage .backTo,
-.refreshPrefs {
+.settingsPage .backTo {
   color: var(--ghost);
   font-size: 13px;
 }
-.settingsPage .backTo:hover,
-.refreshPrefs:hover {
+.settingsPage .backTo:hover {
   color: var(--strong);
 }
 .settingsPage .savePrefs {
@@ -1258,9 +1286,6 @@ small,
   min-height: 31px;
   font-size: 13px;
 }
-.refreshPrefs {
-  margin-right: -8px;
-}
 .localInfo {
   margin-top: 13px;
   border-radius: 14px;
@@ -1272,6 +1297,7 @@ small,
   font-weight: 545;
 }
 .localInfo .sub {
+  overflow-wrap: anywhere;
   font-size: 12px;
   margin-top: 2px;
 }

@@ -4,7 +4,7 @@ import { Runner } from "../apps/runner/runner"
 import { serve } from "../apps/runner/http"
 import { project, changes } from "../apps/runner/projects"
 import { argsFor, transcript } from "../apps/runner/sessions"
-import { history, instructions } from "../apps/runner/providers"
+import { history, instructions, localModels } from "../apps/runner/providers"
 import {
   cursor,
   mergeReply,
@@ -92,6 +92,53 @@ test("loopback, host, origin, authentication, CSP and one-use browser tickets", 
     expect((await open()).status).toBe(401)
   } finally {
     await server.stop(true)
+  }
+})
+test("windows share Flint discovery while new turns validate model changes immediately", async () => {
+  const oldPort = process.env.FLINT_PORT
+  const oldKey = process.env.FLINT_API_KEY
+  let checks = 0
+  let id = "local/old"
+  const flint = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(req) {
+      checks++
+      if (new URL(req.url).pathname !== "/v1/models" || req.headers.get("Authorization") !== "Bearer test")
+        return new Response(null, { status: 401 })
+      return Response.json({ data: [{ id }, { id }, { id: "" }, { id: " " }] })
+    },
+  })
+  const runner = new Runner(db, async ({ text }) => text("Ready"))
+  const server = serve(runner, "token", ".", 0)
+  const discover = async () =>
+    (
+      await fetch("http://127.0.0.1:" + server.port + "/api/models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer token" },
+        body: JSON.stringify({ localOnly: true }),
+      })
+    ).json()
+  try {
+    process.env.FLINT_PORT = String(flint.port)
+    process.env.FLINT_API_KEY = "test"
+    expect(await localModels()).toEqual([id])
+    expect(await Promise.all([discover(), discover()])).toEqual([{ flint: [id] }, { flint: [id] }])
+    expect(checks).toBe(1)
+    const request: Send = { ...send, choice: { engine: "flint", model: id } }
+    id = "local/new"
+    await expect(runner.begin(request)).rejects.toThrow("model changed")
+    expect(await discover()).toEqual({ flint: [id] })
+    request.choice.model = id
+    expect((await runner.begin(request)).choice).toEqual(request.choice)
+    expect(checks).toBe(3)
+  } finally {
+    if (oldPort === undefined) delete process.env.FLINT_PORT
+    else process.env.FLINT_PORT = oldPort
+    if (oldKey === undefined) delete process.env.FLINT_API_KEY
+    else process.env.FLINT_API_KEY = oldKey
+    server.stop(true)
+    flint.stop(true)
   }
 })
 test("characters and manuscripts survive editing, reject stale versions and detach deleted cast", async () => {

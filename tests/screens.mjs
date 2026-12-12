@@ -84,6 +84,30 @@ try {
   }
   const btn = (name) => p.getByRole("button", { name, exact: true })
   const input = p.getByRole("textbox", { name: "Message", exact: true })
+  const fullID = "latentmode/Qwen4-35B-A3B-Q4X-min-heretic-heavy"
+  const pick = p.locator(".pick")
+  const simulateFlint = async (ids) => {
+    await p.unroute("**/api/models")
+    await p.route("**/api/models", (route) => {
+      assert.deepEqual(route.request().postDataJSON(), { localOnly: true })
+      return route.fulfill({ json: { flint: ids } })
+    })
+  }
+  const checkModelLabel = async () => {
+    await pick.filter({ hasText: "min-heretic-heavy" }).waitFor({ timeout: 6500 })
+    // Move onto the trigger from outside so React Aria sees pointer input after typing.
+    await p.mouse.move(1, 1)
+    await pick.hover()
+    const tip = p.getByRole("tooltip").filter({ hasText: fullID })
+    await tip.waitFor()
+    await pick.click()
+    const item = p.getByRole("option", { name: fullID, exact: true })
+    await item.hover()
+    await p.locator(".modelInfo[data-visible]").getByText(fullID, { exact: true }).waitFor()
+    await p.keyboard.press("Escape")
+    await item.waitFor({ state: "hidden" })
+    await p.mouse.move(1, 1)
+  }
   const checkPrimary = async (button) => {
     // The gradient used to disappear for one frame as the press started.
     await button.hover()
@@ -241,7 +265,15 @@ try {
   await cast.waitFor({ state: "hidden" })
   const instruction = p.getByLabel("Story instruction")
   await instruction.fill("A second ship")
+  if (!process.env.CHECK_FLINT) {
+    await simulateFlint([fullID])
+    await checkModelLabel()
+    await p.unroute("**/api/models")
+    assert.equal(await instruction.inputValue(), "A second ship")
+    await instruction.focus()
+  }
   await p.keyboard.press("Control+,")
+  await p.getByRole("heading", { name: "Settings" }).waitFor()
   await btn("Back to Scenes").click()
   await instruction.waitFor()
   assert.equal(await instruction.inputValue(), "A second ship")
@@ -314,10 +346,19 @@ try {
   await p.getByText("Light", { exact: true }).click()
   await snap("settings-light")
   assert.equal(await p.locator("html").getAttribute("class"), "light")
-  await btn("Refresh connections").click()
-  await p.getByText("Refreshed", { exact: true }).waitFor()
+  assert.equal(await btn("Refresh connections").count(), 0)
+  if (!process.env.CHECK_FLINT) {
+    await simulateFlint([])
+    await p.locator(".localInfo").getByText("Offline").waitFor()
+    await simulateFlint([fullID])
+    await p.locator(".localInfo").getByText(fullID, { exact: true }).waitFor()
+  }
   await btn("Save").click()
   await snap("light")
+  if (!process.env.CHECK_FLINT) {
+    await checkModelLabel()
+    await p.unroute("**/api/models")
+  }
   if (process.env.CHECK_FLINT) {
     await p.locator(".pick").click()
     await snap("light-picker")
@@ -419,11 +460,39 @@ try {
   await opaque(".model-selector__popover")
   const modelMenu = p.locator(".model-selector__popover")
   await modelMenu.getByText("fixture", { exact: true }).click()
+  if (!process.env.CHECK_FLINT) {
+    await input.fill("Unsent task")
+    await simulateFlint([fullID])
+    await checkModelLabel()
+    assert.equal(await input.inputValue(), "Unsent task")
+    await p.setViewportSize({ width: 390, height: 720 })
+    await pick.click()
+    const narrow = p.getByRole("option", { name: fullID, exact: true })
+    await narrow.waitFor()
+    assert.ok(
+      await narrow
+        .locator(".model-selector__item-name")
+        .evaluate(
+          (el) =>
+            el.scrollWidth <= el.clientWidth &&
+            el.scrollHeight <= el.clientHeight &&
+            el.clientHeight <= el.parentElement.clientHeight,
+        ),
+    )
+    await p.keyboard.press("Escape")
+    await p.setViewportSize({ width: 1080, height: 724 })
+    await p.unroute("**/api/models")
+    await input.fill("")
+  }
   await btn("Access mode, Full access").waitFor()
   await btn("Explore project").waitFor()
   await btn("Run tests").waitFor()
   await p.locator(".pick").click()
   await modelMenu.getByText("Codex", { exact: true }).click()
+  if (!process.env.CHECK_FLINT) {
+    await p.waitForResponse((r) => r.url().endsWith("/api/models"))
+    assert.equal(await pick.innerText(), "Codex")
+  }
   const access = p.locator(".accessTrigger")
   await btn("Access mode, Full access").waitFor()
   assert.equal(await btn("Plan").count(), 0)

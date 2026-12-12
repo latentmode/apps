@@ -128,9 +128,11 @@ Launch any app from **Applications**. The first app starts the runner and the ot
 
 | Provider | Available in | Setup |
 | --- | --- | --- |
-| Flint | All three apps | Start Flint and load a model. Refresh connections in Settings. |
+| Flint | All three apps | Load a model in Flint. The model picker and Settings update automatically. |
 | OpenRouter | All three apps | Enter an API key and model ID in Settings and save. The key goes in macOS Keychain. |
 | Codex, Claude Code, Antigravity | Agent | Install and sign in to `codex`, `claude`, or `agy` on this Mac. Select the client in the composer. |
+
+Hover over a model in the picker or its menu to see the full model ID. When you change models in Flint, open apps pick up the change within a few seconds. If a chat’s previous Flint model is unavailable, its next turn uses the first model Flint advertises. Other providers stay selected until you switch.
 
 The runner reads Flint's port and key from macOS preferences. A foreground runner also accepts `FLINT_PORT`, `FLINT_API_KEY`, and `OPENROUTER_API_KEY`. Flint and OpenRouter use Pi AI's OpenAI-compatible stream.
 

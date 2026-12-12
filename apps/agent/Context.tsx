@@ -13,7 +13,8 @@ import { api, Dialog, Field, IconButton } from "../../packages/ui/shared"
 type Status = { thread?: Thread; choice: Choice; compacting: boolean }
 
 function usage({ thread, choice, compacting }: Status) {
-  const meter = thread?.choice.engine === choice.engine ? thread?.meter : undefined
+  const meter =
+    thread?.choice.engine === choice.engine && thread.choice.model === choice.model ? thread.meter : undefined
   const limit = meter?.limit ?? contextBudget(choice.engine)
   const checkpoint = thread?.checkpoint?.engine === choice.engine ? thread.checkpoint : undefined
   const used =
