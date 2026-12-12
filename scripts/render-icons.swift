@@ -1,18 +1,10 @@
 import AppKit
 
-// Run from the repository root after replacing public/latent.svg.
-// Keep a common silhouette and contrasting tiles for the three Dock icons.
-let mark = NSImage(contentsOfFile: "public/latent.svg")!
-let art = NSRect(x: 256, y: 256, width: 512, height: 512)
-let tile = NSBezierPath(
-  roundedRect: NSRect(x: 100, y: 100, width: 824, height: 824), xRadius: 184, yRadius: 184)
-let backgrounds: [String: NSColor] = [
-  "agent": NSColor(srgbRed: 0.985, green: 0.985, blue: 0.98, alpha: 1),
-  "chat": NSColor(srgbRed: 0.09, green: 0.09, blue: 0.086, alpha: 1),
-  "scenes": NSColor(srgbRed: 0.30, green: 0.22, blue: 0.48, alpha: 1),
-]
+// The SVGs include the rounded tile. Leave the same outer margin as Flint.
+let art = NSRect(x: 88, y: 88, width: 848, height: 848)
 
-for (app, background) in backgrounds {
+for app in ["chat", "agent", "scenes"] {
+  let mark = NSImage(contentsOfFile: "public/assets/\(app).svg")!
   let icon = NSBitmapImageRep(
     bitmapDataPlanes: nil, pixelsWide: 1024, pixelsHigh: 1024, bitsPerSample: 8,
     samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
@@ -20,13 +12,6 @@ for (app, background) in backgrounds {
   NSGraphicsContext.saveGraphicsState()
   NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: icon)!
   mark.draw(in: art)
-  if app != "agent" {
-    NSColor.white.setFill()
-    art.fill(using: .sourceIn)
-  }
-  NSGraphicsContext.current!.compositingOperation = .destinationOver
-  background.setFill()
-  tile.fill()
   NSGraphicsContext.restoreGraphicsState()
 
   let file = URL(fileURLWithPath: "native/icons/\(app).png")

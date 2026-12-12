@@ -59,7 +59,9 @@ try {
     await p.getByText("Local runner").first().waitFor({ state: "attached" })
     const mark = p.locator(".brand img")
     await mark.evaluate((image) => image.decode())
-    assert.equal(await mark.getAttribute("src"), "/latent.svg")
+    const icon = "/assets/" + name + ".svg"
+    assert.equal(await mark.getAttribute("src"), icon)
+    assert.equal(await p.locator('link[rel="icon"]').getAttribute("href"), icon)
   }
   const btn = (name) => p.getByRole("button", { name, exact: true })
   const input = p.getByRole("textbox", { name: "Message", exact: true })

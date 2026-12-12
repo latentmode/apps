@@ -121,7 +121,7 @@ bun test tests
 
 See the [Agent audit](docs/agent-audit.md) for the layout review, streaming measurements and coding test. Run `bun scripts/bench-agent.ts` to reproduce the local streaming benchmark without contacting a provider.
 
-The apps share [the Latent mark](public/latent.svg). After changing it, run `swift scripts/render-icons.swift` from the repository root to regenerate the three Dock icons before packaging.
+The [app icons](public/assets) are separate from the [Latent mark](public/latent.svg). After editing the SVGs, run `swift scripts/render-icons.swift` from the repository root to regenerate the Dock icons before packaging.
 
 With port 3300 free, run `bun run start` for a foreground runner. To open an app in a browser against an existing runner, choose one of the following commands.
 

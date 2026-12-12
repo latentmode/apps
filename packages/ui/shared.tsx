@@ -15,6 +15,7 @@ export const agent = location.pathname.startsWith("/agent")
 export const scenes = location.pathname.startsWith("/scenes")
 export const appName = agent ? "Latent Agent" : scenes ? "Latent Scenes" : "Latent Chat"
 export const surface = agent ? "agent" : scenes ? "scenes" : "chat"
+export const appIcon = "/assets/" + surface + ".svg"
 const fragment = location.hash.slice(1)
 async function redeem() {
   if (!/^ticket=[0-9a-f]{64}$/.test(fragment)) return

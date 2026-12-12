@@ -1,7 +1,8 @@
 import { useId } from "react"
+import { appIcon } from "./shared"
 
 export function LatentMark() {
-  return <img className="appMark" src="/latent.svg" alt="" />
+  return <img className="appMark" src={appIcon} alt="" />
 }
 
 const palettes = [

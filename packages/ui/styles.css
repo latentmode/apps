@@ -171,11 +171,10 @@ small,
 .appMark {
   display: block;
   flex: none;
-  width: 18px;
-  height: 18px;
-}
-.dark .appMark {
-  filter: invert(1) brightness(1.1);
+  width: 24px;
+  height: 24px;
+  border-radius: 25%;
+  box-shadow: 0 0 0 1px var(--stroke);
 }
 .navBtn,
 .minor,
