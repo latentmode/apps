@@ -22,7 +22,8 @@ const dist = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.di
 // Bind first. A second desktop launch must never mark another runner's live jobs as interrupted.
 const db = new Library(":memory:")
 const runner = new Runner(db)
-const server = serve(runner, key, dist, PORT)
+// A packaged runner can be tested alongside a live desktop session on a free loopback port.
+const server = serve(runner, key, dist, process.argv[3] === "--ephemeral-port" ? 0 : PORT)
 runner.db = new Library(join(home, "library.sqlite"))
 db.close()
 console.log("Latent Runner on http://" + HOST + ":" + server.port + " (loopback only)")

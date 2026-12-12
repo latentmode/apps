@@ -8,7 +8,27 @@ Three macOS apps, one local runner. Open any app on its own. Each has its own Do
 | <img src="native/icons/scenes.png" width="32" alt=""> **[Latent Scenes](#latent-scenes)** | Create characters, roleplay, and revise a manuscript with version history. | [Scenes](apps/scenes) |
 | <img src="native/icons/agent.png" width="32" alt=""> **[Latent Agent](#latent-agent)** | Work in a Git project and review the diff alongside the conversation. | [Agent](apps/agent) |
 
-[Build and install](#build-and-install) · [Connect a model](#connect-a-model) · [Local data](#local-data-and-network) · [Development](#development)
+[Install](#install) · [Connect a model](#connect-a-model) · [Build from source](#build-and-install) · [Local data](#local-data-and-network) · [Development](#development)
+
+## Install
+
+Use an Apple Silicon Mac running macOS 14 Sonoma or later. Each app includes the local runner. You can install just one app, or run all three together. You don’t need a separate Bun installation to use the released apps.
+
+| App | Homebrew cask |
+| --- | --- |
+| Latent Chat | `brew install --cask latentmode/tap/latent-chat` |
+| Latent Scenes | `brew install --cask latentmode/tap/latent-scenes` |
+| Latent Agent | `brew install --cask latentmode/tap/latent-agent` |
+
+To install all three together, run
+
+```sh
+brew install --cask latentmode/tap/latent-chat latentmode/tap/latent-scenes latentmode/tap/latent-agent
+```
+
+You can also [download the signed and notarized disk images](https://github.com/latentmode/apps/releases/latest). Open the DMG for the app you want and drag it into **Applications**. Launch the app and open **Settings** to [connect a model](#connect-a-model).
+
+For local inference, [Flint](https://github.com/latentmode/flint#install) is a separate optional install with higher system requirements. On supported Macs, run `brew install --cask latentmode/tap/flint`.
 
 The screenshots below use sample data.
 
@@ -59,7 +79,7 @@ On a new task, select the project name above the composer to switch folders. Eac
 
 ## Build and install
 
-Use macOS 14 or later with Swift, the macOS SDK, Git, Bun 1.3.14, and a licensed HeroUI Pro account. The desktop launchers look for Bun in `~/.bun/bin`, `/opt/homebrew/bin`, or `/usr/local/bin`.
+To build from source, use macOS 14 or later with Swift, the macOS SDK, Git, Bun 1.3.14, and a licensed HeroUI Pro account.
 
 ```sh
 git clone https://github.com/latentmode/apps.git
@@ -69,7 +89,7 @@ bun install --frozen-lockfile --linker hoisted
 bun run mac --install
 ```
 
-Skip the login step if HeroUI Pro is already authenticated. The install command builds all three apps in `/Applications` and keeps previous bundles under `build/previous.*`. To build locally without installing, use `bun run mac`. These builds are locally signed and have not been notarized for distribution.
+Skip the login step if HeroUI Pro is already authenticated. The install command builds all three apps in `/Applications` and keeps previous bundles under `build/previous.*`. To build locally without installing, use `bun run mac`. Local development builds use ad hoc signatures by default.
 
 Launch any app from **Applications**. The first app starts the runner and the others connect to it. The runner can stay active after windows close. After an update, finish active work and restart the runner to load backend changes. Relaunch the apps to load their new desktop code.
 
@@ -117,6 +137,8 @@ The runner listens only on `127.0.0.1:3300`. The apps share a local credential a
 ## Development
 
 The [Swift host](native) uses AppKit and WebKit. The [shared React UI](packages/ui) uses HeroUI Pro. The [Bun runner](apps/runner) handles SQLite, streaming, and provider access using the [shared protocol](packages/protocol).
+
+For a release, set the version in `package.json`, `LATENT_SIGN_IDENTITY` to a Developer ID Application signing identity, and `LATENT_NOTARY_PROFILE` to a saved `notarytool` keychain profile. Run `bun run release:mac` on Apple Silicon with Xcode and Python 3 installed. The [packager](scripts/package-mac.sh) compiles a [Bun](native/Bun-License.md) executable into each app. The [release script](scripts/release-mac.sh) tests the bundled runners on temporary loopback ports, signs and notarizes one DMG per app, staples the tickets, and writes `SHA256SUMS` under `build/release/<version>/`.
 
 ```sh
 bun run build

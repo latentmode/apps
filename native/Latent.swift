@@ -74,17 +74,13 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
     return json["proof"] == proof ? key : nil
   }
   private func startRunner() throws {
-    let path = [home.path + "/.bun/bin/bun", "/opt/homebrew/bin/bun", "/usr/local/bin/bun"]
-      .first(where: FileManager.default.isExecutableFile(atPath:))
-    guard let path, let resources = Bundle.main.resourceURL else {
+    guard let runner = Bundle.main.url(forAuxiliaryExecutable: "LatentRunner"),
+          let resources = Bundle.main.resourceURL else {
       throw CocoaError(.fileNoSuchFile)
     }
     let p = Process()
-    p.executableURL = URL(fileURLWithPath: path)
-    p.arguments = [
-      resources.appendingPathComponent("runner.js").path,
-      resources.appendingPathComponent("dist").path,
-    ]
+    p.executableURL = runner
+    p.arguments = [resources.appendingPathComponent("dist").path]
     p.currentDirectoryURL = resources
     p.standardInput = FileHandle.nullDevice
     p.standardOutput = FileHandle.nullDevice
@@ -96,7 +92,7 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
     var key = await authenticate()
     if key == nil {
       do { try startRunner() } catch {
-        errorPanel("Install Bun or run the local runner from the Latent project.")
+        errorPanel("The bundled runner couldn’t start. Reinstall \(name) and try again.")
         return
       }
       for _ in 0..<40 {

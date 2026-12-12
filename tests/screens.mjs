@@ -65,6 +65,29 @@ try {
   }
   const btn = (name) => p.getByRole("button", { name, exact: true })
   const input = p.getByRole("textbox", { name: "Message", exact: true })
+  const checkPrimary = async (button) => {
+    // The gradient used to disappear for one frame as the press started.
+    await button.hover()
+    try {
+      await p.mouse.down()
+      const frames = await button.evaluate(async (el) => {
+        const samples = []
+        for (let i = 0; i < 8; i++) {
+          const style = getComputedStyle(el)
+          samples.push([style.backgroundColor, style.backgroundImage])
+          await new Promise(requestAnimationFrame)
+        }
+        return samples
+      })
+      for (const [fill, face] of frames) {
+        assert.match(fill, /^rgb\(/)
+        assert.match(face, /linear-gradient/)
+      }
+    } finally {
+      await p.mouse.move(1, 1)
+      await p.mouse.up()
+    }
+  }
   const opaque = async (selector) => {
     const color = await p
       .locator(selector)
@@ -74,6 +97,9 @@ try {
   }
   await open("chat")
   await snap("chat")
+  const sendButton = btn("Send message")
+  assert.ok(await sendButton.isDisabled())
+  assert.equal(await sendButton.evaluate((el) => getComputedStyle(el).backgroundImage), "none")
   await p.getByRole("heading", { name: /^New chat/ }).waitFor()
   assert.equal(await input.evaluate((el) => el === document.activeElement), true)
   assert.equal(await p.locator(".conversation .starters").count(), 0)
@@ -92,6 +118,7 @@ try {
     .setInputFiles({ name: "note.md", mimeType: "text/plain", buffer: Buffer.from("A test file") })
   await p.getByText("note.md").waitFor()
   await input.fill("Waiting for edits")
+  await checkPrimary(sendButton)
   await btn("Settings").click()
   await p.getByRole("heading", { name: "Settings" }).waitFor()
   await p.getByRole("dialog").waitFor({ state: "hidden" })
@@ -122,6 +149,8 @@ try {
   await snap("editor")
   await opaque(".pop.modal__dialog")
   await p.getByLabel("Name", { exact: true }).fill("Avery")
+  await checkPrimary(btn("Create character"))
+  assert.equal(await btn("Cancel").evaluate((el) => getComputedStyle(el).boxShadow), "none")
   const marble = p.locator(".choices > .portrait svg")
   await btn("Teal marble").click()
   const averyPattern = await marble.locator("path").first().getAttribute("transform")

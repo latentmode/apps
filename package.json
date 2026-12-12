@@ -1,5 +1,6 @@
 {
   "name": "latent-apps",
+  "version": "0.1.0",
   "private": true,
   "packageManager": "bun@1.3.14",
   "workspaces": [
@@ -13,6 +14,7 @@
     "start": "bun run build && bun run runner",
     "test": "bun test tests",
     "mac": "bash scripts/package-mac.sh",
+    "release:mac": "bash scripts/release-mac.sh",
     "format": "prettier --write apps packages tests"
   },
   "dependencies": {

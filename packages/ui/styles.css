@@ -3,6 +3,7 @@
 @import "@heroui-pro/react/css";
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/newsreader";
+@import "./buttons.css";
 
 :root {
   --font-sans: -apple-system, BlinkMacSystemFont, "Inter Variable", sans-serif;
@@ -17,8 +18,6 @@
   --strong: #202025;
   --purple: #7756d2;
   --field-color: #f4f4f6;
-  --on: #fff;
-  --bgButton: #27272a;
   color-scheme: light;
 }
 :root.dark {
@@ -31,8 +30,6 @@
   --strong: var(--foreground);
   --purple: #baa8ff;
   --field-color: #262629;
-  --on: #19191c;
-  --bgButton: #efeff2;
   color-scheme: dark;
 }
 * {
@@ -529,8 +526,6 @@ small,
 }
 .composer .send,
 .storyAsk .button--primary {
-  background: var(--accent);
-  color: var(--accent-foreground);
   width: 32px;
   height: 32px;
   border-radius: 50%;
@@ -1072,8 +1067,8 @@ small,
   bottom: 31px;
   transform: translateX(-50%);
   border-radius: 14px;
-  background: var(--bgButton);
-  color: var(--on);
+  background: var(--primary-fill);
+  color: var(--primary-ink);
   font-size: 13px;
   padding: 10px 16px;
   z-index: 90;

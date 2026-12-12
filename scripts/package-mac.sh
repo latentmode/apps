@@ -2,8 +2,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
+version="$(bun -p 'require("./package.json").version')"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+identity="${LATENT_SIGN_IDENTITY:--}"
+sign=(--force --options runtime --sign "$identity")
+if [[ "$identity" != "-" ]]; then sign+=(--timestamp); fi
 bun run build
-bun build apps/runner/main.ts --target=bun --outfile build/runner.js
+bun build apps/runner/main.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig \
+  --outfile build/LatentRunner
+codesign "${sign[@]}" --entitlements native/runner.entitlements build/LatentRunner
 swiftc -O -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macosx14.0" native/*.swift -o build/Latent
 for surface in chat scenes agent; do
   case "$surface" in
@@ -24,7 +31,8 @@ for surface in chat scenes agent; do
   mkdir -p "$root/MacOS" "$root/Resources"
   iconutil -c icns "$icon" -o "$root/Resources/Latent.icns"
   cp build/Latent "$root/MacOS/$name"
-  cp -R dist build/runner.js "$root/Resources/"
+  cp build/LatentRunner "$root/MacOS/"
+  cp -R dist native/Bun-License.md "$root/Resources/"
   cat >"$root/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -34,8 +42,8 @@ for surface in chat scenes agent; do
   <key>CFBundleIdentifier</key><string>$id</string>
   <key>CFBundleIconFile</key><string>Latent.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>1</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleVersion</key><string>$version</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LatentSurface</key><string>$surface</string>
@@ -70,8 +78,8 @@ PLIST
     fi
   fi
   plutil -lint "$root/Info.plist"
-  codesign --force --sign - "$bundle"
-  codesign --verify --strict "$bundle"
+  codesign "${sign[@]}" "$bundle"
+  codesign --verify --deep --strict "$bundle"
   if [[ "${1:-}" == "--install" ]]; then
     if [[ -e "$dest" ]]; then
       backup="$(mktemp -d build/previous.XXXXXX)"

@@ -1,0 +1,69 @@
+/* Keep the same opaque fill and gradient through every frame of a press. */
+:root {
+  --primary-fill: #27272a;
+  --primary-ink: #fff;
+  --primary-face: linear-gradient(#3a3a3f, #2c2c30 45%, #202023);
+  --primary-rim: inset 0 0 0 1px #111114a6, inset 0 2px 0 #ffffff30;
+  --primary-lift: 0 1px 0 #121214, 0 2px 3px #14141a25, 0 4px 8px #14141a14;
+  --primary-down: inset 0 0 0 1px #111114a6, inset 0 2px 3px #0005, 0 1px 1px #14141a14;
+  --primary-hover: brightness(1.13);
+  --quiet-ink: #55555e;
+}
+
+:root.dark,
+:root[data-theme="dark"] {
+  --primary-fill: #efeff2;
+  --primary-ink: #19191c;
+  --primary-face: linear-gradient(#fbfbfd, #efeff2 50%, #e2e2e7);
+  --primary-rim: inset 0 1px 0 white, inset 0 -1px 0 #00000012;
+  --primary-lift: 0 1.5px 0 #b9b9c0, 0 2px 3px #0005, 0 4px 8px #0003;
+  --primary-down: inset 0 1px 2px #0002, inset 0 -1px 0 #0000, 0 1px 1px #0002;
+  --primary-hover: brightness(1.035);
+  --quiet-ink: #c2c2ca;
+}
+
+.button--secondary {
+  --button-fg: var(--default-foreground);
+}
+
+.modal__footer .button--ghost {
+  --button-fg: var(--quiet-ink);
+}
+
+.button--primary {
+  --button-bg: var(--primary-fill);
+  --button-bg-hover: var(--primary-fill);
+  --button-bg-pressed: var(--primary-fill);
+  --button-fg: var(--primary-ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (forced-colors: none) {
+  .button--primary:not(:disabled, [aria-disabled="true"], [data-disabled="true"], [data-pending="true"]) {
+    background-image: var(--primary-face);
+    box-shadow: var(--primary-rim), var(--primary-lift);
+    transition:
+      box-shadow 120ms ease,
+      filter 120ms ease,
+      transform 120ms ease;
+
+    &[data-hovered="true"] {
+      filter: var(--primary-hover);
+    }
+
+    &:is(:active, [data-pressed="true"]) {
+      transform: translateY(1px);
+      box-shadow: var(--primary-down);
+      filter: none;
+      transition-duration: 50ms;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+
+      &:is(:active, [data-pressed="true"]) {
+        transform: none;
+      }
+    }
+  }
+}
