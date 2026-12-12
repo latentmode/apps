@@ -204,6 +204,15 @@ try {
   await btn("Open project").last().click()
   await input.waitFor()
   await snap("task")
+  await input.fill("First line\nSecond line\nLast line")
+  const promptBox = await input.boundingBox()
+  const toolbar = await p.locator(".composer .prompt-input__toolbar").boundingBox()
+  const shell = await p.locator(".composer").boundingBox()
+  const send = await p.locator(".composer .send").boundingBox()
+  assert.ok(toolbar.y >= promptBox.y + promptBox.height - 1)
+  const bottom = shell.y + shell.height - send.y - send.height
+  const right = shell.x + shell.width - send.x - send.width
+  assert.ok(bottom >= 8 && bottom <= 14 && Math.abs(right - bottom) <= 2)
   await input.fill("Keep my task")
   await btn("Settings").click()
   await p.getByRole("heading", { name: "Connections" }).waitFor()

@@ -83,28 +83,29 @@
 }
 .taskHeading {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
-  margin: 0 2px 16px;
+  margin-bottom: 12px;
 }
 .taskHeading .appMark {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   margin: 0;
 }
 .taskHeading h2 {
-  font-size: clamp(20px, 4cqw, 26px);
+  font-size: clamp(20px, 4cqw, 24px);
   font-weight: 570;
   letter-spacing: -0.038em;
   line-height: 1.25;
 }
 .agent .taskIdeas {
   display: block;
-  margin-top: 9px;
+  margin-top: 6px;
+  padding-inline-start: 6px;
 }
 .taskIdeas .ideas {
   justify-content: flex-start;
-  gap: 5px;
+  gap: 4px;
   max-width: none;
 }
 .taskIdeas .ideas button {
@@ -126,12 +127,14 @@
 }
 .agent .composer .prompt-input__textarea.textarea {
   padding: 12px 16px 4px;
-  min-height: 41px;
-  margin-bottom: 49px;
+  min-height: 40px;
+  margin-bottom: 0;
   font-size: 14px;
 }
 .agent .composer .prompt-input__toolbar {
-  padding: 4px 10px 9px 8px;
+  /* Keep controls below the growing text area without reserving a fixed overlay. */
+  position: static;
+  padding: 0 10px 8px 6px;
 }
 .agent .composer .send {
   width: 32px;
@@ -364,9 +367,8 @@
   .agent .contentWidth {
     width: calc(100% - 24px);
   }
-  .agent .taskHeading {
-    gap: 8px;
-    margin-bottom: 12px;
+  .agent .taskIdeas {
+    padding-inline-start: 10px;
   }
   .taskIdeas .ideas button {
     padding-inline: 6px;
