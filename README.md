@@ -67,9 +67,9 @@ Only open folders you trust. Use the access menu beside Send to change permissio
 
 | Access | What happens |
 | --- | --- |
-| **Full access** (default) | The client can edit files and run commands without asking, including outside the project. Use this only with trusted projects and instructions. |
-| **Auto** | Built-in tools allow project file edits and ask before every shell command. Installed clients use their own policies. |
-| **Ask permission** | Built-in tools show a diff before each write and the command before each run. Choose **Allow** or **Deny** in the conversation. Reads can proceed. Installed clients handle their own permission rules. |
+| **Full access** (default) | The agent can edit files, run commands, search the web, download files and run JavaScript in its attached tabs without asking. Only use this with trusted projects, sites and instructions. |
+| **Auto** | Built-in tools allow project file edits and pane inspection. They ask before commands, searches, web requests, downloads, navigation, page interactions and JavaScript. Installed clients use their own policies. |
+| **Ask permission** | Review each edit, command, web request and browser action. Reads of project files can proceed. Installed clients handle their own permission rules. |
 
 The selection applies to the next request. Stop a running turn before switching access. A pending permission expires when the turn ends. Stopping a turn leaves earlier changes in place.
 
@@ -78,6 +78,16 @@ With a tool-capable Flint model, try *Run the failing test, fix the underlying b
 The file tools support listing, literal search, text reads, new files with parent folders, and exact replacements. Edits require a prior read and a single matching passage. If the file changes before the edit is applied, Agent asks the model to read it again. File tools skip hidden paths, common credential filenames, ignored paths, symlinks and generated directories. Other files can contain sensitive information.
 
 **Shell commands run as your Mac user** starting in the selected folder. They can access paths outside the project, use the network and execute project scripts. The file tool filters do not constrain the shell. Use **Ask permission** to review commands and edits. Commands run without interactive input, with a ten-minute timeout and limited output. The built-in tools stop the turn on denial.
+
+### Web and browser tools
+
+With a tool-capable Flint model, try *Find a downloadable EPUB from a publisher. Verify the link and show me the source.* When you want a local copy, name the destination file in your request. OpenRouter can use these tools when you enable project sharing for that turn. Its provider can then receive web and browser results. Installed coding clients manage their own tools.
+
+- `websearch` sends the model’s query to [Exa](https://exa.ai/mcp). The keyless service has rate limits. Even with a local model, searches leave your Mac. Keep sensitive data out of searches. Under **Ask permission** you can review every query and URL.
+- `webfetch` retrieves public HTTPS text, Markdown or raw HTML, with a 3 MiB page limit. It uses the system curl and public IPv4 addresses. `download_file` saves up to 25 MiB to a new file in the project. Direct PDF and EPUB links are checked for the expected file signature. Web requests use no browser session or saved logins.
+- In **Latent Agent for Mac**, open a page using the globe or ⌘L. Ask *Inspect the rendered HTML of the main heading, then run document.title in the same tab.* Agent can list and open tabs, navigate, read text or HTML, find elements, click, fill, scroll, wait and evaluate JavaScript. The tab picker appears when a chat has multiple tabs. Expand **actions** to review recent web results and open sources.
+
+Page JavaScript runs in the selected WebKit page and can change that page or make requests with its session. Use **Ask permission** for pages you don't trust. Switching conversations detaches the old tabs from the active chat. A page change invalidates pending approvals. Stop cannot undo actions already executed.
 
 ### Long coding tasks
 
@@ -145,7 +155,7 @@ The provider wiring follows the [T3 Code adapters](https://github.com/pingdotgg/
 | ⌘L | Open the built-in browser |
 | Enter / Shift-Enter | Send a message / insert a line break |
 
-Use the globe button to browse beside your work. The right pane has an ephemeral WebKit data store, separate from the app session and your regular browser. Closing the pane discards that store.
+Use the globe button to browse beside your work. The right pane has an ephemeral WebKit data store, separate from the app session and your regular browser. Closing a tab discards its store. Agent keeps tabs separate for each chat until you close them, remove the chat or quit the Mac app.
 
 **File → Open in Default Browser** opens the current app in a tab on this Mac. The tab exchanges a single-use ticket that expires after 30 seconds and removes it from the address bar. Saved records are shared. Unsent drafts and appearance settings belong to each browser or WebKit profile.
 

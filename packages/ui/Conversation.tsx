@@ -534,7 +534,8 @@ export function Conversation(props: ConversationProps) {
                 disabled={sending}
                 onChange={(e) => setShare(e.target.checked)}
               />
-              Enable tools and share project files and command output with OpenRouter for this turn
+              Enable tools and share project files, command output and browser results with OpenRouter for
+              this turn
             </label>
           )}
           <PromptInput

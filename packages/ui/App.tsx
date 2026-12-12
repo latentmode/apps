@@ -1,5 +1,5 @@
 import type { Writing } from "../protocol/manuscript"
-import { useState, useEffect, useEffectEvent, useRef } from "react"
+import { useState, useEffect, useEffectEvent, useRef, useLayoutEffect } from "react"
 import { Button, Modal } from "@heroui/react"
 import {
   SquarePen,
@@ -29,6 +29,7 @@ import {
   type Project,
   type Snapshot,
   type ReplyUpdate,
+  type BrowserCommand,
   cursor,
   mergeReply,
   type Choice,
@@ -40,6 +41,21 @@ import { Conversation, type ConversationProps } from "./Conversation"
 const byDate = (a: Item, b: Item) => b.updated - a.updated
 const empty: Services = { flint: [], agents: {}, router: false }
 const subject = { chat: "chat", scenes: "story", agent: "chat" }[surface]
+const pane = agent && window.webkit?.messageHandlers?.agentPane
+const browser = pane ? crypto.randomUUID() : undefined
+
+async function executeInPane(id: string, command: BrowserCommand) {
+  if (!pane) return
+  const result = { id, browser, request: command.id }
+  let response
+  try {
+    response = { value: await pane.postMessage({ ...command, session: id }) }
+  } catch (e) {
+    response = { error: (e as Error).message || "The browser could not run that action." }
+  }
+  // Commands are single-use. Never replay an evaluation after losing an acknowledgement.
+  await api("browser-result", { ...result, ...response })
+}
 
 // An app bundle can be exchanged while its WebKit window is still open.
 // Check the runner's actual entry points, including CSS-only rebuilds.
@@ -182,6 +198,10 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
   const thread = story ? threads.find((t) => t.story === story.id) : threads.find((t) => t.id === threadId)
   // The selected folder is a default for new chats. Existing chats own their working directory.
   const project = projectById.get(thread ? thread.project || "" : projectId)
+  const paneSession = thread?.id ?? "draft:" + (project?.id ?? "")
+  useLayoutEffect(() => {
+    if (pane && loaded) native?.postMessage({ action: "browserSession", session: paneSession })
+  }, [loaded, paneSession])
   const git = useProjectGit(project?.id)
   const inLibrary = !!scenes && (!!story || (!thread && !character))
   const active = threads
@@ -212,7 +232,9 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
       try {
         await Promise.all(
           Array.from(views, async ([id, view]) => {
-            const update = await api<Thread | ReplyUpdate | null>("poll", cursor(view))
+            const update = await api<Thread | ReplyUpdate | null>("poll", { ...cursor(view), browser })
+            if (update?.kind === "update" && update.command)
+              void executeInPane(id, update.command).catch(() => report("Browser disconnected."))
             if (!mounted) return
             report("")
             if (!update) return
@@ -295,6 +317,13 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
     if (!target) return
     try {
       await api("delete", { id: target.id })
+      if (pane) {
+        const sessions =
+          target.kind === "project"
+            ? ["draft:" + target.id, ...threads.filter((t) => t.project === target.id).map((t) => t.id)]
+            : [target.id]
+        for (const session of sessions) native?.postMessage({ action: "browserForget", session })
+      }
       if (target.id === threadId || target.id === projectId || target.id === characterId) {
         choose("")
         switchTo("")
@@ -330,6 +359,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
     shareProject?: boolean,
   ) {
     const data: Send = {
+      browser,
       app: surface,
       writing,
       prompt,
@@ -345,7 +375,11 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
     const startedAt = navigation.current
     const t = await api<Thread>("send", data)
     upsert(t)
-    if (!story && navigation.current === startedAt) switchTo(t.id)
+    if (!story && navigation.current === startedAt) {
+      if (pane && !thread)
+        native?.postMessage({ action: "browserSession", session: t.id, previous: paneSession })
+      switchTo(t.id)
+    }
   }
   function stop() {
     if (thread) void api("stop", { id: thread.id }).catch((e) => notice(String(e)))

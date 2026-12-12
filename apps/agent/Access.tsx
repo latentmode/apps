@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Button, Description, Dropdown, Label } from "@heroui/react"
 import { ApprovalCard } from "@heroui-pro/react/approval-card"
+import { ChatSource } from "@heroui-pro/react/chat-source"
 import { Check, ChevronDown, ChevronRight, ShieldCheck, ShieldQuestion, ShieldOff } from "lucide-react"
 import {
   accessModes,
@@ -9,7 +10,7 @@ import {
   type ToolDetail,
   type ToolStep,
 } from "../../packages/protocol"
-import { api } from "../../packages/ui/shared"
+import { api, native } from "../../packages/ui/shared"
 
 const options = {
   full: {
@@ -71,9 +72,13 @@ export function AccessMenu({
                 <div className="flex flex-col gap-0.5">
                   <Label>{label}</Label>
                   <Description>
-                    {builtin && id === "auto"
-                      ? "Allow project edits. Ask before every shell command."
-                      : description}
+                    {builtin && id === "full"
+                      ? "Allow edits, commands, web requests and JavaScript in attached browser tabs."
+                      : builtin && id === "auto"
+                        ? "Allow edits and pane inspection. Ask before commands, web requests and browser actions."
+                        : builtin && id === "ask"
+                          ? "Review file changes, commands, web requests and browser actions."
+                          : description}
                   </Description>
                 </div>
                 {id === value && <Check size={15} className="shrink-0" aria-hidden />}
@@ -106,6 +111,7 @@ function DetailText({ body, patch }: { body: string; patch: boolean }) {
 
 export function StepDetails({ step }: { step: ToolStep }) {
   const [body, set] = useState<string>()
+  const [sources, setSources] = useState<ToolDetail["sources"]>()
   return (
     <details
       className="toolDetail"
@@ -113,7 +119,8 @@ export function StepDetails({ step }: { step: ToolStep }) {
         if (!event.currentTarget.open || body !== undefined) return
         try {
           const detail = await api<ToolDetail | null>("tool-detail", { id: step.id })
-          set(detail?.body ?? "This preview has expired. Only recent changes and checks are kept in memory.")
+          setSources(detail?.sources)
+          set(detail?.body ?? "This preview has expired. Only recent tool results are kept in memory.")
         } catch {
           set("Could not load this preview.")
         }
@@ -123,6 +130,25 @@ export function StepDetails({ step }: { step: ToolStep }) {
         <ChevronRight size={12} />
         {step.label}
       </summary>
+      {sources?.length ? (
+        <div className="flex flex-wrap gap-1.5 py-1.5">
+          {sources.map(({ url, title }) => (
+            <ChatSource key={url} href={url} title={title} description={url} className="max-w-full">
+              <ChatSource.Trigger
+                aria-label={title}
+                onClick={(event) => {
+                  if (native) {
+                    event.preventDefault()
+                    native.postMessage({ action: "browser", url })
+                  }
+                }}
+              >
+                <ChatSource.Title className="truncate">{title}</ChatSource.Title>
+              </ChatSource.Trigger>
+            </ChatSource>
+          ))}
+        </div>
+      ) : null}
       {body !== undefined ? <DetailText body={body} patch={step.kind === "patch"} /> : <span>Loading…</span>}
     </details>
   )

@@ -5,6 +5,10 @@ import WebKit
 @MainActor final class Browser: NSView, WKNavigationDelegate, WKUIDelegate, NSTextFieldDelegate {
   let address = NSTextField()
   let page: WKWebView
+  let tabID = String(UUID().uuidString.prefix(8)).lowercased()
+  private(set) var documentID = UUID().uuidString
+  var selectTab: ((String) -> Void)?
+  private let picker = NSPopUpButton()
   private let note = NSTextField(
     wrappingLabelWithString: "Enter a web address or preview a local project.")
   var dismiss: (() -> Void)?
@@ -21,6 +25,11 @@ import WebKit
     page.isHidden = true
 
     address.placeholderString = "Enter URL or localhost:port"
+    picker.target = self
+    picker.action = #selector(switchTab)
+    picker.toolTip = "Browser tabs"
+    picker.isHidden = true
+    picker.widthAnchor.constraint(lessThanOrEqualToConstant: 96).isActive = true
     address.delegate = self
     address.target = self
     address.action = #selector(go)
@@ -40,6 +49,7 @@ import WebKit
       return button
     }
     let toolbar = NSStackView(views: [
+      picker,
       button("chevron.left", "Back", #selector(back)),
       button("chevron.right", "Forward", #selector(forward)),
       address, button("arrow.clockwise", "Reload", #selector(reload)),
@@ -69,12 +79,27 @@ import WebKit
     ])
     observation = page.observe(\.url, options: [.new]) { [weak self] _, _ in
       Task { @MainActor in
-        guard let self, self.address.currentEditor() == nil else { return }
+        guard let self else { return }
+        self.documentID = UUID().uuidString
+        guard self.address.currentEditor() == nil else { return }
         self.address.stringValue = self.page.url?.absoluteString ?? ""
       }
     }
   }
   required init?(coder: NSCoder) { fatalError() }
+  func updatePicker(_ tabs: [Browser]) {
+    picker.removeAllItems()
+    for tab in tabs {
+      picker.menu?.addItem(
+        withTitle: tab.page.title ?? tab.page.url?.host ?? "New tab", action: nil, keyEquivalent: ""
+      ).representedObject = tab.tabID
+    }
+    picker.selectItem(at: tabs.count - 1)
+    picker.isHidden = tabs.count < 2
+  }
+  @objc private func switchTab() {
+    if let id = picker.selectedItem?.representedObject as? String { selectTab?(id) }
+  }
   @objc func back() { page.goBack() }
   @objc func forward() { page.goForward() }
   @objc func reload() { if page.isHidden { go() } else { page.reload() } }
@@ -88,18 +113,18 @@ import WebKit
     let host = input.split(separator: "/").first?.split(separator: ":").first?.lowercased()
     let scheme = ["127.0.0.1", "localhost"].contains(host ?? "") ? "http://" : "https://"
     let full = input.contains("://") ? input : scheme + input
-    guard let url = URL(string: full), allowed(url) else {
+    guard let url = URL(string: full), Self.allowed(url) else {
       show("Use a valid HTTP or HTTPS address outside the runner.")
       return
     }
     open(url)
   }
-  private func allowed(_ url: URL) -> Bool {
+  static func allowed(_ url: URL) -> Bool {
     ["https", "http"].contains(url.scheme?.lowercased() ?? "") && url.host != nil
       && url.user == nil && url.password == nil && url.port != 3300
   }
   func open(_ url: URL) {
-    guard allowed(url) else {
+    guard Self.allowed(url) else {
       show("This address can’t be opened here.")
       return
     }
@@ -116,7 +141,7 @@ import WebKit
     _ view: WKWebView, decidePolicyFor action: WKNavigationAction,
     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
   ) {
-    guard let url = action.request.url, allowed(url) else {
+    guard let url = action.request.url, Self.allowed(url) else {
       decisionHandler(.cancel)
       return
     }
@@ -132,7 +157,11 @@ import WebKit
   ) {
     if (error as NSError).code != NSURLErrorCancelled { show(error.localizedDescription) }
   }
+  func webView(_ view: WKWebView, didCommit navigation: WKNavigation!) {
+    documentID = UUID().uuidString
+  }
   func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
+    picker.selectedItem?.title = view.title ?? view.url?.host ?? "Tab"
     if address.currentEditor() == nil { address.stringValue = view.url?.absoluteString ?? "" }
   }
 }

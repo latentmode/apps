@@ -29,6 +29,9 @@ const generate = async (r, cast) => {
     if(await r.approve("Edit math.py?",body)){
       r.activity("Edited math.py  +1 −1",{kind:"patch",body})
       r.activity("Command · Exit 0",{kind:"command",body:"$ python3 check.py\\n\\nAddition tests passed\\n\\nExit 0"})
+      const dom=await r.browser({action:"snapshot",tabID:"fixture"})
+      if(dom!=="ready")throw Error("Missing pane result")
+      r.activity("Read example.com",{kind:"web",body:dom,sources:[{title:"Fixture docs",url:"https://example.com/docs"}]})
       r.text("Fixed addition and checked the result.")
     }
     return
@@ -341,6 +344,20 @@ try {
     snapshot.services.flint = ["fixture"]
     await route.fulfill({ json: snapshot })
   })
+  await p.addInitScript(() => {
+    if (location.pathname === "/agent")
+      window.webkit = {
+        messageHandlers: {
+          agentPane: {
+            postMessage: async (command) => {
+              if (!command.session || command.tabID !== "fixture" || command.action !== "snapshot")
+                throw Error("Wrong tab")
+              return "ready"
+            },
+          },
+        },
+      }
+  })
   await open("agent")
   await snap("agent")
   assert.equal(await btn("New project").count(), 0)
@@ -525,6 +542,10 @@ try {
     await p.locator(".toolDetail .minus").filter({ hasText: "return a - b" }).waitFor()
     await p.getByText("Command · Exit 0", { exact: true }).click()
     await p.locator(".toolDetail pre").filter({ hasText: "Addition tests passed" }).waitFor()
+    await p.getByText("Read example.com", { exact: true }).click()
+    const source = p.getByRole("link", { name: "Fixture docs" })
+    await source.waitFor()
+    assert.equal(await source.getAttribute("href"), "https://example.com/docs")
     await snap("agent-local-tools")
     await input.fill("/compact")
     await input.press("Enter")

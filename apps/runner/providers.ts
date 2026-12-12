@@ -32,6 +32,7 @@ import {
 } from "./context"
 import { runCLI } from "./sessions"
 import { projectTools } from "./project-tools"
+import type { BrowserCall } from "./browser"
 
 export const keySlot = { service: "com.latentapps.runner", name: "openrouter" }
 const home = homedir()
@@ -98,6 +99,7 @@ export async function services(routerSaved: boolean): Promise<Services> {
 }
 export interface Run {
   thread: Thread
+  browser?: BrowserCall
   project?: Project
   progress?: (meter: ContextMeter) => void
   compacted?: (result: Summary) => void

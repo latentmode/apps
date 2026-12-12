@@ -20,6 +20,7 @@ import {
   type Line,
 } from "../../packages/protocol"
 import { Library, started } from "./db"
+import { BrowserChannel } from "./browser"
 import { project, checkedPath, changes, hasGit } from "./projects"
 import { run, keySlot, services, localModels, localSummary } from "./providers"
 import { compactHistory, type Summary } from "./context"
@@ -31,6 +32,7 @@ function clean(v: unknown, limit: number, required = false) {
 }
 
 export class Runner {
+  readonly browser = new BrowserChannel()
   active = new Map<string, AbortController>()
   private live = new Map<string, Thread>()
   // Previews stay local and out of SQLite, subsequent prompts and the streaming poll.
@@ -152,7 +154,7 @@ export class Runner {
   read(id: string) {
     return this.withApproval(this.live.get(id) ?? this.item(id, "thread"))
   }
-  poll({ id, turn, offset, updated, checkpoint }: ReplyCursor): Thread | ReplyUpdate | null {
+  poll({ id, turn, offset, updated, checkpoint, browser }: ReplyCursor): Thread | ReplyUpdate | null {
     const t = this.live.get(id) ?? this.item(id, "thread")
     const tail = t.messages.at(-1)
     if (
@@ -164,9 +166,11 @@ export class Runner {
       offset > tail.text.length
     )
       return this.withApproval(t)
-    if (updated === t.updated && offset === tail.text.length) return null
+    const command = this.browser.claim(id, browser)
+    if (!command && updated === t.updated && offset === tail.text.length) return null
     return {
       kind: "update",
+      command,
       id,
       updated: t.updated,
       checkpoint: t.checkpoint?.count !== checkpoint ? t.checkpoint : undefined,
@@ -363,6 +367,10 @@ export class Runner {
     void this.generate(
       {
         thread,
+        browser:
+          tools && !isCLI(choice.engine) && typeof b.browser === "string" && /^[a-f0-9-]{36}$/.test(b.browser)
+            ? this.browser.connect(thread.id, b.browser, controller.signal, () => this.db.stamp(thread))
+            : undefined,
         cwd,
         project: tools ? p : undefined,
         progress: (meter) => {
@@ -394,7 +402,7 @@ export class Runner {
             const id = uid()
             this.previews.set(id, {
               thread: thread.id,
-              detail: { kind: detail.kind, body: detail.body.slice(0, 100000) },
+              detail: { kind: detail.kind, body: detail.body.slice(0, 100000), sources: detail.sources },
             })
             if (this.previews.size > 96) this.previews.delete(this.previews.keys().next().value!)
             if (detail.kind === "command" && steps.at(-1) === "Running command") steps.pop()

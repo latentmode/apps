@@ -5,7 +5,7 @@ import WebKit
 
 @main @MainActor
 final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessageHandler,
-  WKUIDelegate, NSSplitViewDelegate
+  WKUIDelegate, NSSplitViewDelegate, WKScriptMessageHandlerWithReply
 {
   private let surface = Bundle.main.object(forInfoDictionaryKey: "LatentSurface") as! String
   private var name: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as! String }
@@ -14,6 +14,8 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
   private var window: NSWindow!
   private let split = NSSplitView()
   private var browser: Browser?
+  private var browserSession = ""
+  private var tabs: [String: [Browser]] = [:]
   private var content: WKWebView!
   private var process: Process?
   private let session: URLSession = {
@@ -75,7 +77,8 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
   }
   private func startRunner() throws {
     guard let runner = Bundle.main.url(forAuxiliaryExecutable: "LatentRunner"),
-          let resources = Bundle.main.resourceURL else {
+      let resources = Bundle.main.resourceURL
+    else {
       throw CocoaError(.fileNoSuchFile)
     }
     let p = Process()
@@ -107,6 +110,10 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
     }
     let config = WKWebViewConfiguration()
     config.userContentController.add(self, name: "latent")
+    if surface == "agent" {
+      config.userContentController.addScriptMessageHandler(
+        self, contentWorld: .page, name: "agentPane")
+    }
     let initScript =
       "if (location.origin === '\(origin)') sessionStorage.setItem('access','\(key)')"
     config.userContentController.addUserScript(
@@ -157,6 +164,21 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
       let data = message.body as? [String: String]
     else { return }
     switch data["action"] {
+    case "browserForget":
+      guard surface == "agent", let session = data["session"] else { return }
+      tabs.removeValue(forKey: session)?.forEach { $0.page.stopLoading() }
+      if session == browserSession { display(nil) }
+    case "browserSession":
+      guard surface == "agent", let session = data["session"], session != browserSession else {
+        return
+      }
+      if let previous = data["previous"], previous == browserSession, previous.hasPrefix("draft:"),
+        tabs[session] == nil
+      {
+        tabs[session] = tabs.removeValue(forKey: previous)
+      }
+      browserSession = session
+      display(tabs[session]?.last)
     case "theme":
       window.appearance = NSAppearance(named: data["theme"] == "dark" ? .darkAqua : .aqua)
     case "browser":
@@ -194,20 +216,117 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
     }
   }
 
-  private func showBrowser() -> Browser {
-    if let browser { return browser }
-    let browser = Browser(frame: split.bounds)
-    browser.dismiss = { [weak self] in
-      guard let self, let pane = self.browser else { return }
-      pane.removeFromSuperview()
-      self.browser = nil
-      self.split.adjustSubviews()
-      self.window.makeFirstResponder(self.content)
+  private func display(_ pane: Browser?) {
+    if browser !== pane {
+      browser?.removeFromSuperview()
+      browser = pane
+      if let pane { split.addArrangedSubview(pane) }
+      split.adjustSubviews()
     }
-    self.browser = browser
-    split.addArrangedSubview(browser)
+    guard let pane else {
+      window.makeFirstResponder(content)
+      return
+    }
+    pane.updatePicker(tabs[browserSession] ?? [])
     split.setPosition(floor(split.bounds.width * 0.56), ofDividerAt: 0)
-    return browser
+  }
+  private func focus(_ pane: Browser) {
+    tabs[browserSession]?.removeAll { $0 === pane }
+    tabs[browserSession, default: []].append(pane)
+    display(pane)
+  }
+  private func showBrowser(new: Bool = false) -> Browser {
+    if !new, let browser { return browser }
+    let pane = Browser(frame: split.bounds)
+    pane.selectTab = { [weak self] id in
+      guard let self, let next = self.tabs[self.browserSession]?.first(where: { $0.tabID == id })
+      else { return }
+      self.focus(next)
+    }
+    pane.dismiss = { [weak self, weak pane] in
+      guard let self, let pane else { return }
+      self.tabs[self.browserSession]?.removeAll { $0 === pane }
+      self.display(self.tabs[self.browserSession]?.last)
+    }
+    focus(pane)
+    return pane
+  }
+
+  // Only the authenticated Agent UI has this message handler. The inspected
+  // page lives in a separate WKWebView, with no handlers or runner credential.
+  func userContentController(
+    _ controller: WKUserContentController, didReceive message: WKScriptMessage,
+    replyHandler: @escaping (Any?, String?) -> Void
+  ) {
+    guard surface == "agent", message.name == "agentPane", message.webView === content,
+      message.frameInfo.isMainFrame, trusted(content.url),
+      let args = message.body as? [String: String], let session = args["session"],
+      session == browserSession,
+      !session.isEmpty, let op = args["action"]
+    else {
+      replyHandler(nil, "This desktop chat is no longer attached.")
+      return
+    }
+    let group = tabs[session] ?? []
+    if op == "tabs.list" {
+      replyHandler(
+        Browser.encode(
+          group.map { tab in
+            var info = tab.info
+            if tab === browser { info["active"] = "true" }
+            return info
+          }), nil)
+      return
+    }
+    let pane: Browser
+    if op == "tabs.open", let value = args["url"], let url = URL(string: value),
+      Browser.allowed(url)
+    {
+      guard group.count < 8 else {
+        replyHandler(nil, "Close a browser tab first.")
+        return
+      }
+      pane = showBrowser(new: true)
+      pane.open(url)
+    } else {
+      guard let selected = group.first(where: { $0.tabID == args["tabID"] }) else {
+        replyHandler(nil, "Tab unavailable. Call tabs.list in the current chat.")
+        return
+      }
+      pane = selected
+      if op == "inspect" {
+        replyHandler(Browser.encode(pane.info), nil)
+        return
+      }
+      guard pane.documentID == args["documentID"] else {
+        replyHandler(nil, "The page changed. Inspect the tab again.")
+        return
+      }
+      if op == "tabs.close" {
+        pane.closeBrowser()
+        replyHandler("Closed", nil)
+        return
+      }
+      if op == "tabs.focus" {
+        focus(pane)
+        replyHandler(Browser.encode(pane.info), nil)
+        return
+      }
+    }
+    Task { @MainActor in
+      do {
+        guard session == browserSession, tabs[session]?.contains(pane) == true else {
+          throw PaneError.detached
+        }
+        let result = try await pane.performAgentAction(args)
+        guard session == browserSession, tabs[session]?.contains(pane) == true else {
+          throw PaneError.detached
+        }
+        replyHandler(result, nil)
+      } catch {
+        replyHandler(nil, String(error.localizedDescription.prefix(400)))
+      }
+    }
   }
   func splitView(
     _ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat, ofSubviewAt index: Int

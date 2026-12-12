@@ -58,7 +58,10 @@ export function editPlan(path: string, original: string | undefined, args: Recor
 
 // Prepare a sibling file with private permissions. No await between rechecking
 // the target and committing. A competing creation always wins over our write.
-export function applyEdit(file: string, plan: ReturnType<typeof editPlan>) {
+export function applyEdit(
+  file: string,
+  plan: ReturnType<typeof editPlan> | { creating: true; after: Uint8Array },
+) {
   const dir = dirname(file)
   if (realpathSync(dir) !== dir) throw new ToolError("Parent folder changed. Inspect the project again.")
   const temp = join(dir, ".latent-" + crypto.randomUUID())

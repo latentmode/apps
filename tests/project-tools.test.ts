@@ -258,6 +258,9 @@ test("Flint only sees files on demand, raw results stay out of follow-ups and Ch
         "write_file",
         "edit_file",
         "run_command",
+        "websearch",
+        "webfetch",
+        "download_file",
       ])
       expect(JSON.stringify(sent[0])).not.toContain("Project evidence")
       expect(sent[1].messages.at(-1)).toMatchObject({

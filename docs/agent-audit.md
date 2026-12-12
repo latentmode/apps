@@ -1,6 +1,6 @@
 # Latent Agent audit
 
-## Tool coverage in 0.1.5
+## Tool coverage in 0.1.6
 
 Agent can complete a file edit and run tests through an installed coding client. Tool availability depends on the selected provider. This comparison covers the implementation and documented product features. A controlled comparison of task success rates is still outstanding.
 
@@ -9,15 +9,21 @@ Agent can complete a file edit and run tests through an installed coding client.
 | Find, edit and test code | [Client adapters](../apps/runner/clients.ts) connect Codex, Claude Code and Antigravity to the chosen directory and handle tool approvals. [Built-in tools](../apps/runner/project-tools.ts) support directory listings, reads, search, file creation, targeted edits and foreground commands for Flint and, with per-turn sharing enabled, OpenRouter. | [OpenCode tools](https://opencode.ai/docs/tools/) expose file operations, patches and shell execution through a common interface. |
 | Continue a task | [Sessions](../apps/runner/sessions.ts) start a fresh process each turn and replay a bounded transcript. A follow-up can require re-reading files or repeating searches. | [T3 Code](https://t3.codes/docs) supports steering and delegation. The first improvement here would be to resume a compatible client session for the same chat, folder, provider and access mode. |
 | Review work | [Project changes](../apps/runner/projects.ts) shows the working tree relative to Git, which can include edits the user made before the turn. Plain folders work without Git. | [T3 Code diffs](https://t3.codes/docs/diffs) support per-turn review and inline comments. Its [terminal](https://t3.codes/docs/terminal) gives direct access to the host shell. Latent shows activity summaries and has no integrated terminal. |
-| Research and extend | Searching the sidebar finds local history. The embedded browser is user-operated. A client may offer additional tools through its own configuration. | [T3 Chat](https://t3.chat/faq) exposes web search. [OpenCode](https://opencode.ai/docs/tools/) supports web retrieval, agent questions and subagents. Latent has no common interface for these across providers. |
+| Research and extend | [Web tools](../apps/runner/web.ts) offer Exa search, HTTPS fetch and downloads. [Desktop browser actions](../apps/runner/browser.ts) address WebKit tabs in this chat. Client integrations supply their own tools. | [OpenCode’s browser plugin](https://github.com/anomalyco/opencode/tree/dev/packages/plugin-browser) also provides Chromium diagnostics, tracing, screenshots and audits. Latent uses WebKit and a single browser tool with named actions. |
 
 **Local model check.** In a disposable plain folder, Qwen through Flint ran a failing Python check, read the source, proposed a one-line fix, passed the rerun and created a summary in a new directory. Tests also cover rejected edits, cancellation, stale files and bounded command output. Interactive terminals and rollback of shell side effects remain outside the built-in tool set.
 
 **First priority for subscription clients** is reliable follow-up context and visible command results. Track each turn's changes separately so a user can review what the agent did without mixing in their existing edits. Use the same multi-turn fixtures with each client and compare test outcomes, unexpected edits, repeated tool calls and time to first useful action.
 
+## Browser implementation
+
+The runner owns permissions and issues one-use requests through the existing authenticated poll. Each pending command belongs to one chat and the desktop window that sent the message. The desktop owns tabs and WebKit. It returns bounded results through the local API. Only the trusted app frame has the native handler. Inspection helpers use an isolated JavaScript world and explicit evaluation runs in the page world. Approval binds to the tab and document inspected before prompting.
+
+Run `bun tests/browser-mac.ts` on macOS to exercise rendered HTML, input, clicks, synchronous and asynchronous evaluation, navigation and stale document rejection against a temporary loopback page. `bun test tests` covers the runner, permissions, output bounds, redirects and file creation.
+
 ## What changed
 
-Agent sends the folder name and six tool definitions when the built-in tools are enabled. Only a tool call triggers file inspection. A turn allows up to 100 tool rounds and 160 executed calls, with a final response pass. Each command can run for ten minutes. Expand an action to load a recent patch or command preview from local memory.
+Agent sends the folder name and tool definitions when the built-in tools are enabled. Only a tool call triggers file inspection. A turn allows up to 100 tool rounds and 160 executed calls, with a final response pass. Each command can run for ten minutes. Expand an action to load a recent patch or command preview from local memory.
 
 [Context management](../apps/runner/context.ts) summarizes earlier turns and completed tool batches near 75% of the estimated budget. The latest batch retains paired calls and results, with oversized results shortened. The current request stays intact. The checkpoint uses action labels and progress notes. The assistant can still quote file contents in its messages. The original transcript, latest checkpoint and optional project notes live in the local library. A fork or provider change starts from visible messages and any permitted project notes. Hosted turns without project sharing exclude project notes and checkpoints derived from project tools.
 

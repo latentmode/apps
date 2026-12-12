@@ -47,7 +47,20 @@ export type Checkpoint = {
 export type ContextMeter = { used: number; limit: number; compacting?: boolean }
 export const contextBudget = (engine: Engine) => (isCLI(engine) ? 12000 : 32768)
 export const compactRatio = 0.75
-export type ToolDetail = { kind: "patch" | "command"; body: string }
+export type WebSource = { title: string; url: string }
+export type ToolDetail = { kind: "patch" | "command" | "web"; body: string; sources?: WebSource[] }
+export type BrowserCommand = {
+  id: string
+  action: string
+  tabID?: string
+  documentID?: string
+  url?: string
+  script?: string
+  selector?: string
+  value?: string
+  format?: string
+  offset?: string
+}
 export type ToolStep = { id: string; label: string; kind: ToolDetail["kind"] }
 export type Line = {
   turn?: string
@@ -76,6 +89,7 @@ export type Thread = Entry & {
 // The active reply is append-only. A new turn gets a fresh ID, even on the same thread.
 export type ReplyCursor = {
   id: string
+  browser?: string
   updated?: number
   turn?: string
   offset?: number
@@ -83,6 +97,7 @@ export type ReplyCursor = {
 }
 export type ReplyUpdate = {
   kind: "update"
+  command?: BrowserCommand
   id: string
   updated: number
   approval?: Approval
@@ -121,6 +136,7 @@ export function mergeReply(t: Thread, result: ReplyUpdate | Thread): Thread {
 
 export type Item = Project | Thread | Story | Character
 export type Send = {
+  browser?: string
   writing?: Writing
   thread?: string
   app: Surface

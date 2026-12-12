@@ -6,7 +6,12 @@ import type { Character, Item, Story } from "../protocol"
 
 declare global {
   interface Window {
-    webkit?: { messageHandlers?: { latent?: { postMessage(message: object): void } } }
+    webkit?: {
+      messageHandlers?: {
+        latent?: { postMessage(message: object): void }
+        agentPane?: { postMessage(message: object): Promise<string> }
+      }
+    }
     latentFolder?: (path: string) => void
   }
 }

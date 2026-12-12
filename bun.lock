@@ -22,6 +22,7 @@
         "lucide-react": "0.575.0",
         "marked": "^18",
         "motion": "15.0.2",
+        "parse5": "8.1.1",
         "react": "19.3.1",
         "react-aria": "3.54.0",
         "react-aria-components": "1.23.0",
