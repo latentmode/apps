@@ -1,21 +1,9 @@
 import { useId } from "react"
 
-// The nested squares of the Latent mark, with one colored corner per app.
 export function LatentMark() {
-  return (
-    <svg className="appMark" viewBox="0 0 48 48" fill="none" aria-hidden="true">
-      <path d="M24 44H4V4H44V24" stroke="currentColor" strokeWidth="3.25" strokeLinejoin="round" />
-      <path
-        d="M24 44V24H44V34M24 44H34"
-        stroke="currentColor"
-        strokeWidth="3.25"
-        strokeLinejoin="round"
-        opacity=".55"
-      />
-      <rect x="33" y="33" width="12.5" height="12.5" rx="1.5" fill="var(--mark)" />
-    </svg>
-  )
+  return <img className="appMark" src="/latent.svg" alt="" />
 }
+
 const palettes = [
   ["#201d4b", "#8964a2", "#fbb799", "#42314f", "#272241"],
   ["#183347", "#467783", "#e8c58d", "#265059", "#122f39"],

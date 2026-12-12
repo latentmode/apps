@@ -19,6 +19,7 @@ import {
   FolderOpen,
   FolderPlus,
   BookOpen,
+  FlaskConical,
   ChevronDown,
   ChevronRight,
   Info,
@@ -259,6 +260,7 @@ export function Bubble({
 export interface ConversationProps {
   thread?: Thread
   project?: Project
+  taskHeading?: ReactNode
   character?: Character
   startProject: (create: boolean) => void
   settings: () => void
@@ -279,6 +281,16 @@ const taskIdeas = [
     icon: GitBranch,
     text: "Review the current changes for bugs and missing tests.",
   },
+  {
+    title: "Run tests",
+    icon: FlaskConical,
+    text: "Run the project's tests and summarize any failures. Don't change the code.",
+  },
+]
+const codeIdeas = [
+  { title: "Explain code", icon: BookOpen, text: "Explain how this code works." },
+  { title: "Review code", icon: GitBranch, text: "Review this code for bugs and edge cases." },
+  { title: "Write tests", icon: FlaskConical, text: "Write tests for this code, including edge cases." },
 ]
 const ideas = [
   {
@@ -458,12 +470,7 @@ export function Conversation(props: ConversationProps) {
       {(!agent || project) && (
         <div className="contentWidth writebox">
           {newChat && <ChatGreeting />}
-          {empty && project && (
-            <div className="taskHeading">
-              <LatentMark />
-              <h2>What are we building?</h2>
-            </div>
-          )}
+          {props.taskHeading}
           {busy && thread?.approval && (
             <PermissionCard key={thread.approval.id} request={thread.approval} decide={props.decide} />
           )}
@@ -523,7 +530,9 @@ export function Conversation(props: ConversationProps) {
                     busy
                       ? "Draft another message…"
                       : agent
-                        ? "Describe a task or ask about this project…"
+                        ? empty
+                          ? "Describe a task or paste an error…"
+                          : "Describe a task or ask about this project…"
                         : character
                           ? "Message " + character.title + "…"
                           : "Ask anything…"
@@ -580,13 +589,13 @@ export function Conversation(props: ConversationProps) {
           {empty && project && (
             <PromptSuggestion className="taskIdeas">
               <PromptSuggestion.Items className="ideas">
-                {taskIdeas.map(({ icon: Icon, title, text }) => (
+                {(cli ? taskIdeas : codeIdeas).map(({ icon: Icon, title, text }) => (
                   <PromptSuggestion.Item
                     key={title}
                     aria-label={title}
                     showEndIcon={false}
                     onPress={() => {
-                      set(text)
+                      set(brief.trim() ? brief + "\n\n" + text : text)
                       focus(true)
                     }}
                   >

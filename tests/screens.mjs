@@ -2,7 +2,7 @@ import { chromium } from "playwright"
 import { spawn } from "node:child_process"
 import { mkdtempSync, rmSync, mkdirSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import assert from "node:assert/strict"
 mkdirSync("build", { recursive: true })
 const tmp = mkdtempSync(join(tmpdir(), "latent-ui-"))
@@ -57,6 +57,9 @@ try {
     const { key } = await session.json()
     await p.goto("http://127.0.0.1:" + port + "/" + name + "#ticket=" + key)
     await p.getByText("Local runner").first().waitFor({ state: "attached" })
+    const mark = p.locator(".brand img")
+    await mark.evaluate((image) => image.decode())
+    assert.equal(await mark.getAttribute("src"), "/latent.svg")
   }
   const btn = (name) => p.getByRole("button", { name, exact: true })
   const input = p.getByRole("textbox", { name: "Message", exact: true })
@@ -204,6 +207,29 @@ try {
   await btn("Open project").last().click()
   await input.waitFor()
   await snap("task")
+  await input.fill("Keep my notes")
+  await btn("Run tests").click()
+  assert.match(await input.inputValue(), /^Keep my notes\n\nRun/)
+  const draft = await input.inputValue()
+  const switcher = btn("Switch project, " + basename(tmp))
+  await switcher.click()
+  await opaque(".projectMenu")
+  await p.getByRole("menuitem", { name: "Open folder" }).click()
+  const folder = "second-project-with-a-long-name-for-narrow-windows"
+  mkdirSync(join(tmp, folder))
+  await p.getByLabel("Folder path").fill(join(tmp, folder))
+  await btn("Open project").last().click()
+  const second = btn("Switch project, " + folder)
+  await second.waitFor()
+  assert.equal(await input.inputValue(), "")
+  await p.setViewportSize({ width: 320, height: 560 })
+  assert.ok(await p.locator(".taskHeading").evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  assert.ok(await p.locator(".taskIdeas").evaluate((el) => el.clientHeight < 40))
+  await second.click()
+  await p.getByRole("menuitem", { name: basename(tmp) }).click()
+  await switcher.waitFor()
+  assert.equal(await input.inputValue(), draft)
+  await p.setViewportSize({ width: 1080, height: 724 })
   await input.fill("First line\nSecond line\nLast line")
   const promptBox = await input.boundingBox()
   const toolbar = await p.locator(".composer .prompt-input__toolbar").boundingBox()

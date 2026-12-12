@@ -168,13 +168,14 @@ small,
   letter-spacing: -0.025em;
   font-weight: 605;
 }
-.brand img {
-  width: 23px;
-  height: 23px;
-  filter: invert(1);
+.appMark {
+  display: block;
+  flex: none;
+  width: 18px;
+  height: 18px;
 }
-.dark .brand img {
-  filter: none;
+.dark .appMark {
+  filter: invert(1) brightness(1.1);
 }
 .navBtn,
 .minor,
@@ -461,18 +462,6 @@ small,
   font-size: 14px;
   line-height: 1.45;
 }
-.appMark {
-  display: block;
-  flex: none;
-  width: 42px;
-  height: 42px;
-  color: var(--strong);
-  --mark: #8f7df0;
-  margin-bottom: 7px;
-}
-.agent .appMark {
-  --mark: #34bcad;
-}
 .projectButtons {
   display: flex;
   align-items: center;
@@ -717,47 +706,6 @@ small,
   .chatGreeting canvas {
     max-width: 235px;
   }
-}
-.taskIdeas .ideas {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.ideas button {
-  width: auto;
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  border: 1px solid var(--stroke);
-  border-radius: 999px;
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 465;
-  color: var(--strong);
-  padding: 9px 14px;
-  background: transparent;
-}
-.ideas button > span {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-}
-.ideas button:hover {
-  background: var(--latent-hover);
-}
-.ideas button svg {
-  width: 15px;
-  height: 15px;
-}
-.ideas button:nth-child(1) svg {
-  color: var(--purple);
-}
-.ideas button:nth-child(2) svg {
-  color: #ce9750;
 }
 .fileList {
   padding: 12px 16px 0;
@@ -1361,14 +1309,6 @@ small,
   .contentWidth {
     width: calc(100% - 28px);
   }
-  .taskIdeas .ideas {
-    max-width: 280px;
-  }
-  .ideas button {
-    font-size: 12px;
-    min-width: 116px;
-    justify-content: center;
-  }
   .agent .composer .pick {
     max-width: 35cqw;
   }
@@ -1412,10 +1352,6 @@ small,
   .starters {
     gap: 16px;
   }
-  .appMark {
-    width: 33px;
-    height: 33px;
-  }
 }
 
 .native .brand {
@@ -1427,6 +1363,7 @@ small,
   flex-basis: 72px;
   padding-top: 9px;
 }
+.projectMenu,
 .accessMenu,
 .ideaMenu,
 .model-selector__popover,
@@ -1436,6 +1373,7 @@ small,
     0 8px 38px #0002,
     0 0 0 1px var(--stroke);
 }
+.dark .projectMenu,
 .dark .accessMenu,
 .dark .ideaMenu,
 .dark .model-selector__popover,

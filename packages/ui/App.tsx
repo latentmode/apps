@@ -20,8 +20,9 @@ import {
   UserRound,
   Ellipsis,
 } from "lucide-react"
+import { LatentMark } from "./Artwork"
 import { ModelSettings } from "./ModelSettings"
-import { Review, ProjectDialog } from "../../apps/agent/Projects"
+import { Review, ProjectDialog, TaskHeading } from "../../apps/agent/Projects"
 import { api, usePref, agent, appName, surface, native, Dialog, Field, IconButton } from "./shared"
 import {
   type Item,
@@ -299,6 +300,9 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
     },
     stop,
     startProject,
+    taskHeading: agent && project && !thread && (
+      <TaskHeading current={project} projects={projects} pick={pick} start={startProject} />
+    ),
     notify: notice,
     cast: () => edit(character),
     settings: openPreferences,
@@ -384,7 +388,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
       {mobile && <button aria-label="Close sidebar" className="scrim" onClick={() => slide(false)} />}
       <aside className="side">
         <div className="brand">
-          <img src="/latent.svg" alt="" />
+          <LatentMark />
           {appName}
           <span className="space" />
           <IconButton label="Collapse sidebar" onPress={toggle}>
@@ -546,7 +550,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
                 <PanelLeft />
               </IconButton>
             </span>
-            {agent && project ? (
+            {agent && project && thread ? (
               <button className="projectTitle" onClick={() => modal("search")}>
                 <Folder size={15} />
                 <span className="ellipsis">{title}</span>

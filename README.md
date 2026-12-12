@@ -49,6 +49,8 @@ The selection applies to the next request. Stop a running turn before switching 
 
 ![Latent Agent showing a coding conversation and a Git diff in the project changes pane](docs/images/agent.png)
 
+On a new task, select the project name above the composer to switch folders. Each project keeps its own draft. The shortcuts add editable prompts to your draft. Press Enter to send.
+
 **Project changes** groups tracked diffs by file and shows Git status at the repository root. Expand a file to inspect its additions and deletions. Removing a project from Agent removes its task records and leaves the folder on disk.
 
 ## Build and install
@@ -118,6 +120,8 @@ bun test tests
 ```
 
 See the [Agent audit](docs/agent-audit.md) for the layout review, streaming measurements and coding test. Run `bun scripts/bench-agent.ts` to reproduce the local streaming benchmark without contacting a provider.
+
+The apps share [the Latent mark](public/latent.svg). After changing it, run `swift scripts/render-icons.swift` from the repository root to regenerate the three Dock icons before packaging.
 
 With port 3300 free, run `bun run start` for a foreground runner. To open an app in a browser against an existing runner, choose one of the following commands.
 

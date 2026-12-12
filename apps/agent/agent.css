@@ -61,7 +61,7 @@
 .agent .welcomeTitle p {
   font-size: 13px;
 }
-.agent .appMark {
+.welcomeTitle .appMark {
   width: 32px;
   height: 32px;
   margin-bottom: 4px;
@@ -83,41 +83,85 @@
 }
 .taskHeading {
   display: flex;
-  gap: 8px;
   align-items: center;
+  gap: 2px;
   margin-bottom: 12px;
-}
-.taskHeading .appMark {
-  width: 24px;
-  height: 24px;
-  margin: 0;
-}
-.taskHeading h2 {
-  font-size: clamp(20px, 4cqw, 24px);
-  font-weight: 570;
-  letter-spacing: -0.038em;
+  color: var(--ghost);
+  font-size: clamp(20px, 4cqw, 26px);
   line-height: 1.25;
+  letter-spacing: -0.038em;
+  font-weight: 495;
+}
+.taskHeading > span {
+  flex: none;
+}
+.taskHeading .taskProject {
+  min-width: 0;
+  height: auto;
+  padding: 3px 6px;
+  border-radius: 9px;
+  gap: 6px;
+  color: var(--strong);
+  font: inherit;
+  font-weight: 600;
+  letter-spacing: inherit;
+}
+.taskProject svg {
+  color: var(--ghost);
+}
+.projectMenu {
+  width: min(270px, calc(100vw - 32px));
+}
+.projectMenu [role="group"] + [role="group"] {
+  border-top: 1px solid var(--stroke);
+  margin-top: 4px;
+  padding-top: 4px;
 }
 .agent .taskIdeas {
   display: block;
-  margin-top: 6px;
+  margin-top: 8px;
   padding-inline-start: 6px;
 }
 .taskIdeas .ideas {
+  display: flex;
+  flex-flow: row wrap;
   justify-content: flex-start;
   gap: 4px;
-  max-width: none;
 }
 .taskIdeas .ideas button {
-  padding: 6px 10px;
-  border: none;
-  border-radius: 8px;
-  font-size: 12px;
-  color: var(--ghost);
+  flex: none;
+  width: auto;
   min-width: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ghost);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 465;
+}
+.taskIdeas .ideas button > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
 }
 .taskIdeas .ideas button:hover {
+  background: var(--latent-hover);
   color: var(--strong);
+}
+.taskIdeas svg {
+  width: 15px;
+  height: 15px;
+}
+.taskIdeas .lucide-book-open {
+  color: var(--purple);
+}
+.taskIdeas .lucide-git-branch {
+  color: #c98128;
+}
+.taskIdeas .lucide-flask-conical {
+  color: #2ba698;
 }
 .agent .ongoing .writebox {
   padding-block: 8px 14px;
@@ -375,6 +419,14 @@
   }
   .agent .composer .accessTrigger {
     padding-inline: 6px;
+  }
+}
+@container (max-width: 370px) {
+  .taskIdeas svg {
+    display: none;
+  }
+  .taskIdeas .ideas button {
+    padding-inline: 4px;
   }
 }
 @media (max-height: 480px) {
