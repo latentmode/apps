@@ -33,6 +33,7 @@ import {
 import { runCLI } from "./sessions"
 import { projectTools } from "./project-tools"
 import { subagents, type ToolBudget, type WorkerMode } from "./subagents"
+import type { CommandSession } from "./project-command"
 import type { BrowserCall } from "./browser"
 
 export const keySlot = { service: "com.latentapps.runner", name: "openrouter" }
@@ -125,6 +126,7 @@ export async function services(routerSaved: boolean): Promise<Services> {
 }
 export interface Run {
   thread: Thread
+  commands?: CommandSession
   contextLimit?: number
   worker?: WorkerMode
   budget?: ToolBudget

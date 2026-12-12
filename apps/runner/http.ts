@@ -98,6 +98,15 @@ export function serve(runner: Runner, token: string, dist: string, port: number)
             return json(runner.decide(data.id, data.requestId, data.allow))
           case "/api/tool-detail":
             return json(runner.preview(data.id))
+          case "/api/processes":
+            return json(
+              runner.commands
+                .list(data.thread)
+                .map(({ output, ...job }) => (job.id === data.logs ? { ...job, output } : job)),
+            )
+          case "/api/process-stop":
+            await runner.commands.stop(data.thread, data.id)
+            return json({ ok: true })
           case "/api/compact":
             server.timeout(req, 120)
             return json(await runner.compact(data.id, data.updated))

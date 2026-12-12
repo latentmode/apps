@@ -45,6 +45,7 @@ import {
 } from "../protocol"
 import { AccessMenu, PermissionCard, StepDetails } from "../../apps/agent/Access"
 import { ContextButton, ContextDialog } from "../../apps/agent/Context"
+import { Processes } from "../../apps/agent/Processes"
 import { api, preference, agent, IconButton, shortModel } from "./shared"
 import { PromptSuggestion } from "@heroui-pro/react/prompt-suggestion"
 import { chatIdeas } from "../../apps/chat/ideas"
@@ -376,6 +377,9 @@ export function Conversation(props: ConversationProps) {
   const [compacting, setCompacting] = useState(false)
   const [error, fail] = useState("")
   const busy = thread?.messages.at(-1)?.status === "running"
+  const processStep = thread?.messages
+    .at(-1)
+    ?.activity?.findLast((step) => typeof step !== "string" && step.processId)
   const root = useRef<HTMLDivElement>(null)
   const upload = useRef<HTMLInputElement>(null)
   const cli = isCLI(choice.engine)
@@ -538,6 +542,14 @@ export function Conversation(props: ConversationProps) {
             </h1>
           )}
           {props.heading}
+          {agent && thread && (
+            <Processes
+              key={thread.id}
+              thread={thread.id}
+              latest={typeof processStep === "object" ? processStep.id : undefined}
+              notify={props.notify}
+            />
+          )}
           {empty && character?.greeting && (
             <div className="openingLine">
               <Bubble line={{ role: "assistant", text: character.greeting }} notify={props.notify} />

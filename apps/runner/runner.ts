@@ -24,6 +24,7 @@ import {
 } from "../../packages/protocol"
 import { Library, started } from "./db"
 import { BrowserChannel } from "./browser"
+import { ProjectCommands } from "./project-command"
 import { project, checkedPath, changes, hasGit } from "./projects"
 import { run, keySlot, services, localModels, localSummary, modelWindows } from "./providers"
 import { compactHistory, type Summary } from "./context"
@@ -36,13 +37,18 @@ function clean(v: unknown, limit: number, required = false) {
 
 export class Runner {
   readonly browser = new BrowserChannel()
+  readonly commands = new ProjectCommands()
   active = new Map<string, AbortController>()
   private live = new Map<string, Thread>()
   // Previews stay local and out of SQLite, subsequent prompts and the streaming poll.
   private previews = new Map<string, { thread: string; detail: ToolDetail }>()
   preview(id: string) {
     const entry = this.previews.get(id)
-    return entry && this.db.get(entry.thread) ? entry.detail : null
+    if (!entry || !this.db.get(entry.thread)) return null
+    const job = entry.detail.processId && this.commands.read(entry.thread, entry.detail.processId)
+    return job
+      ? { ...entry.detail, body: `$ ${job.command}\n\n${job.output}\n\n${job.status}` }
+      : entry.detail
   }
   private pending = new Map<string, { request: Approval; finish: (allow: boolean) => void }>()
   constructor(
@@ -130,8 +136,10 @@ export class Runner {
       }
       for (const r of this.db.all()) {
         if (r.kind === "thread" && [r.project, r.story, r.character].includes(id)) {
-          if (r.project === id) this.db.remove(r.id)
-          else
+          if (r.project === id) {
+            this.commands.remove(r.id)
+            this.db.remove(r.id)
+          } else
             this.db.put({
               ...r,
               story: r.story === id ? undefined : r.story,
@@ -142,6 +150,7 @@ export class Runner {
           this.db.put({ ...r, cast: r.cast.filter((c) => c !== id) })
       }
     }
+    this.commands.remove(id)
     this.db.remove(id)
   }
   // Permission prompts live only for the running operation. Never serialize tool inputs to SQLite.
@@ -387,6 +396,8 @@ export class Runner {
     void this.generate(
       {
         thread,
+        commands:
+          tools && !isCLI(choice.engine) ? this.commands.session(thread.id, controller.signal) : undefined,
         contextLimit: workingLimit(choice, {
           budgets: this.db.budgets(),
           windows: modelWindows([choice.model]),
@@ -430,11 +441,11 @@ export class Runner {
             const id = uid()
             this.previews.set(id, {
               thread: thread.id,
-              detail: { kind: detail.kind, body: detail.body.slice(0, 100000), sources: detail.sources },
+              detail: { ...detail, body: detail.body.slice(0, 100000) },
             })
             if (this.previews.size > 96) this.previews.delete(this.previews.keys().next().value!)
             if (detail.kind === "command" && steps.at(-1) === "Running command") steps.pop()
-            steps.push({ id, label: msg, kind: detail.kind })
+            steps.push({ id, label: msg, kind: detail.kind, processId: detail.processId })
           } else steps.push(msg)
           line.activity = steps.slice(-64)
           checkpoint()
@@ -457,6 +468,7 @@ export class Runner {
           line.status = "stopped"
           line.error = "Stopped"
         }
+        if (line.status === "error" || line.permissionDenied) controller.abort()
         this.pending.get(thread.id)?.finish(false)
         clearTimeout(save)
         this.live.delete(thread.id)

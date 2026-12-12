@@ -77,7 +77,15 @@ With a tool-capable Flint model, try *Run the failing test, fix the underlying b
 
 The file tools support listing, literal search, text reads, new files with parent folders, and exact replacements. Edits require a prior read and a single matching passage. If the file changes before the edit is applied, Agent asks the model to read it again. File tools skip hidden paths, common credential filenames, ignored paths, symlinks and generated directories. Other files can contain sensitive information.
 
-**Shell commands run as your Mac user** starting in the selected folder. They can access paths outside the project, use the network and execute project scripts. The file tool filters do not constrain the shell. Use **Ask permission** to review commands and edits. Commands run without interactive input, with a ten-minute timeout and limited output. The built-in tools stop the turn on denial.
+**Shell commands run as your Mac user** starting in the selected folder. They can access paths outside the project, use the network and execute project scripts. The file tool filters do not constrain the shell. Use **Ask permission** to review commands and edits. Foreground commands run without interactive input, with a ten-minute timeout and limited output. The built-in tools stop the turn on denial.
+
+### Local previews and background commands
+
+Try *Start the dev server on localhost, check the API and open the preview. Leave it running.* With Flint or project-enabled OpenRouter, Agent can run a server or watcher in the background and continue checking the project. Common dev commands and shell launches ending in `&` are recognized automatically. For other commands the runner checks for a listening TCP port in the command’s process group. Specify `background: true` in `run_command` for custom watchers. Use `background: false` to explicitly wait for an exit code.
+
+Each running process appears above the chat input. Select the address to open the preview, the command to see its output, or **Stop** to end that process. Agent can use `manage_process` to list, inspect or stop its own chat’s processes. A listening socket alone does not confirm a working API.
+
+Bind previews to `127.0.0.1`. The runner stops a detected non-loopback listener during startup. This check happens after launch and does not sandbox shell commands. Up to four background processes per chat and twelve per runner can stay active for one hour each. Canceling a turn stops processes launched during that turn. Removing the chat or project, or shutting down the runner, also stops its managed processes. Closing an app window can leave the shared runner active. Installed CLI agents manage their own commands.
 
 ### Subagents
 

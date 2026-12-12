@@ -52,6 +52,7 @@ export function subagents(parent: Run, generate: (r: Run) => Promise<void>, budg
       await generate({
         thread,
         worker: mode,
+        commands: parent.commands,
         contextLimit: parent.contextLimit,
         budget,
         project: parent.project,

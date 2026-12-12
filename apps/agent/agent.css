@@ -456,3 +456,45 @@
   white-space: pre-wrap;
   user-select: text;
 }
+
+.agent .processes {
+  max-height: min(28vh, 250px);
+  overflow: auto;
+  margin: 0 4px 6px;
+}
+.agent .processes pre {
+  margin: 3px 0 6px;
+  max-height: min(18vh, 160px);
+}
+.processRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 6px;
+  font-size: 12px;
+  color: var(--ghost);
+}
+.processRow a {
+  color: var(--strong);
+  font-variant-numeric: tabular-nums;
+}
+.processRow a:hover {
+  text-decoration: underline;
+}
+.processRow .button {
+  height: 28px;
+  padding-inline: 7px;
+  min-width: 0;
+  font-size: inherit;
+  color: inherit;
+}
+.processRow .jobLogs {
+  font-family: ui-monospace, Menlo, monospace;
+}
+.processRow .jobLogs[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.processRow .jobStop {
+  flex: none;
+  margin-left: auto;
+}

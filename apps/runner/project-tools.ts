@@ -5,7 +5,7 @@ import { lstat, open, opendir, realpath } from "node:fs/promises"
 import { basename, dirname, join } from "node:path"
 import ignore, { type Ignore } from "ignore"
 import { applyEdit, editPlan, ToolError } from "./project-edit"
-import { projectCommand } from "./project-command"
+import { commandMode, projectCommand } from "./project-command"
 import { browserAction, browserTool } from "./browser"
 import {
   webTools,
@@ -53,11 +53,21 @@ const tools: Tool[] = [
   {
     name: "run_command",
     description:
-      "Run a foreground shell command from the project root, e.g. a test, typecheck or build. Returns output and exit status. Ten minute timeout.",
-    parameters: Type.Object({ command: Type.String() }),
+      "Run a shell command from the project root. Set background=true for servers and watchers. Bind to 127.0.0.1. Do not append &. Tests and builds should run to completion (10 minute limit).",
+    parameters: Type.Object({ command: Type.String(), background: Type.Optional(Type.Boolean()) }),
   },
   ...webTools,
 ]
+
+const processTool: Tool = {
+  name: "manage_process",
+  description:
+    "List this chat's running background commands or inspect logs or stop one using its returned id. No system PIDs.",
+  parameters: Type.Object({
+    action: Type.Unsafe<string>({ type: "string", enum: ["list", "logs", "stop"] }),
+    id: Type.Optional(Type.String()),
+  }),
+}
 
 const excluded =
   /^(node_modules|vendor|__pycache__|venv|dist|build|target|coverage|Pods|DerivedData|private)$/i
@@ -206,7 +216,7 @@ async function search(root: string, start: Folder, query: string, signal: AbortS
 // file reads occur until it asks. All call state belongs to this one turn.
 export function projectTools(
   root: string,
-  session: Pick<Run, "signal" | "activity" | "approve" | "browser" | "worker" | "budget"> & {
+  session: Pick<Run, "signal" | "activity" | "approve" | "browser" | "worker" | "budget" | "commands"> & {
     access: NonNullable<Run["access"]>
     path: string
     delegate?: ReturnType<typeof subagents>
@@ -227,11 +237,15 @@ export function projectTools(
           (session.worker === "work" && ["write_file", "edit_file", "run_command"].includes(name)),
       )
     : [...tools, ...(session.browser ? [browserTool] : []), ...(session.delegate ? [subagentTool] : [])]
+  if (session.commands && session.worker !== "explore") allowedTools.push(processTool)
   const systemPrompt = [
     `You are Latent Agent. "This project" is the connected folder ${JSON.stringify(basename(root))}. Use relative paths.`,
     session.worker === "explore"
       ? "You are a read-only subagent. Inspect relevant files with list_files, search_files and read_file. Report concise evidence and file paths to the parent. Do not attempt any change."
-      : "For project questions inspect files yourself. For an overview list the root and read the README or entry point. For coding tasks check relevant AGENTS.md conventions, implement the user's changes with file tools, run relevant checks, fix failures and report actual results. Read before editing. Use run_command for tests, builds and diagnostics. Stay in this project. No background services, destructive operations, publishing or network exposure unless explicitly requested.",
+      : "For project questions inspect files yourself. For an overview list the root and read the README or entry point. For coding tasks check relevant AGENTS.md conventions, implement the user's changes with file tools, run relevant checks, fix failures and report actual results. Read before editing. Use run_command for tests, builds and diagnostics. Stay in this project. No destructive operations, publishing or network exposure unless explicitly requested.",
+    session.commands &&
+      session.worker !== "explore" &&
+      "For a dev server, watcher or preview call run_command with background=true, explicitly bind servers to 127.0.0.1, and continue working. Use manage_process to check logs or reuse an existing server. Running does not prove readiness. Verify the actual endpoint before reporting success. Stop temporary checks when done. Leave a requested preview running and report its URL.",
     session.worker === "work" &&
       "You are a coding subagent. Only perform the assigned task. Report changed files, checks and blockers to the parent. Do not start other agents.",
     session.delegate &&
@@ -266,6 +280,28 @@ export function projectTools(
       return result
     }
     const { path = "", line = 1, query, command } = call.arguments
+    if (call.name === "manage_process" && session.commands) {
+      const { action, id } = call.arguments
+      if (action === "list") {
+        const jobs = session.commands.list().map(({ id, addresses, status }) => ({ id, addresses, status }))
+        activity("Listed background processes")
+        return { text: jobs.length ? JSON.stringify(jobs) : "No background processes in this chat." }
+      }
+      const job = typeof id === "string" && session.commands.read(id)
+      if (!job || typeof id !== "string")
+        throw new ToolError("Unknown process in this chat. Use manage_process list.")
+      if (action === "stop") {
+        await authorize("Stop this background process?", job.command, true)
+        await session.commands.stop(id)
+        activity("Stopped background process")
+        return { text: "Stopped " + id }
+      }
+      if (action !== "logs") throw new ToolError("Use list, logs or stop.")
+      await authorize("Read background process output?", job.command)
+      const latest = session.commands.read(id) ?? job
+      activity("Read background logs", { kind: "command", body: latest.output, processId: id })
+      return { text: latest.status + " " + latest.addresses.join(", ") + "\n" + latest.output.slice(-5400) }
+    }
     if (call.name === "browser" && session.browser) {
       const result = await browserAction(call.arguments, session.browser, authorize)
       const { action, tabID } = call.arguments
@@ -339,6 +375,9 @@ export function projectTools(
       }
     }
     if (call.name === "run_command") {
+      const { background } = call.arguments
+      if (background !== undefined && typeof background !== "boolean")
+        throw new ToolError("background must be true or false.")
       if (
         typeof command !== "string" ||
         !command.trim() ||
@@ -346,16 +385,33 @@ export function projectTools(
         /[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(command)
       )
         throw new ToolError("Provide a short, non-interactive command.")
-      await authorize("Run this command on your Mac?", root + "\n\n" + command, true)
+      const mode = commandMode(command, background)
+      const title =
+        session.commands && mode === "background"
+          ? "Run this in the background?"
+          : "Run this command on your Mac?"
+      const note =
+        session.commands && mode === "auto" ? "\n\nA local server may keep running in this chat." : ""
+      await authorize(title, root + "\n\n" + command + note, true)
       signal.throwIfAborted()
       activity("Running command")
       seen.clear()
-      const { ok, status, output } = await projectCommand(root, command, session.path, signal).catch(() => {
+      const job = session.commands
+        ? session.commands.run(root, command, session.path, background)
+        : projectCommand(root, command, session.path, signal)
+      const { ok, status, output, processId } = await job.catch((e) => {
         signal.throwIfAborted()
+        if (e instanceof ToolError) throw e
         throw new ToolError("The shell could not start. Check the project location and permissions.")
       })
-      const summary = `Command · ${status}`
-      activity(summary, { kind: "command", body: `$ ${command}\n\n${output}\n\n${status}` })
+      const summary = processId ? "Started background process" : `Command · ${status}`
+      activity(summary, { kind: "command", processId, body: `$ ${command}\n\n${output}\n\n${status}` })
+      if (processId) {
+        const addresses = session.commands?.read(processId)?.addresses.join(", ")
+        return {
+          text: `Running in background. Process id: ${processId}. ${addresses ? "Listening on " + addresses : "No listener detected yet"}. Verify readiness before reporting success. Use manage_process for logs or stop.\n${output.slice(-4500)}`,
+        }
+      }
       const text = status + "\n" + (output || "(no output)")
       return {
         text: text.length > 6000 ? text.slice(0, 1800) + "\n[… truncated …]\n" + text.slice(-4100) : text,
@@ -486,7 +542,15 @@ export function projectTools(
       let isError = false
       if (
         failed &&
-        ["write_file", "edit_file", "run_command", "download_file", "browser", "subagent"].includes(call.name)
+        [
+          "write_file",
+          "edit_file",
+          "run_command",
+          "manage_process",
+          "download_file",
+          "browser",
+          "subagent",
+        ].includes(call.name)
       ) {
         isError = true
         text = "Skipped because a previous action in this batch failed. Review its result before continuing."

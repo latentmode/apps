@@ -25,5 +25,12 @@ const runner = new Runner(db)
 // A packaged runner can be tested alongside a live desktop session on a free loopback port.
 const server = serve(runner, key, dist, process.argv[3] === "--ephemeral-port" ? 0 : PORT)
 runner.db = new Library(join(home, "library.sqlite"))
+process.on("exit", () => runner.commands.shutdown())
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+  process.once(signal, () => {
+    runner.commands.shutdown()
+    process.exit(0)
+  })
+}
 db.close()
 console.log("Latent Runner on http://" + HOST + ":" + server.port + " (loopback only)")

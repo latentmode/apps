@@ -17,7 +17,7 @@ import { join } from "node:path"
 import { Library } from "../apps/runner/db"
 import { Runner } from "../apps/runner/runner"
 import { projectTools } from "../apps/runner/project-tools"
-import { projectCommand } from "../apps/runner/project-command"
+import { commandMode, projectCommand, ProjectCommands } from "../apps/runner/project-command"
 import type { Access } from "../packages/protocol"
 import { compactHistory } from "../apps/runner/context"
 
@@ -265,6 +265,7 @@ test("Flint only sees files on demand, raw results stay out of follow-ups and Ch
         "webfetch",
         "download_file",
         "subagent",
+        "manage_process",
       ])
       expect(JSON.stringify(sent[0])).not.toContain("Project evidence")
       expect(sent[1].messages.at(-1)).toMatchObject({
@@ -436,7 +437,7 @@ test("commands report errors, bound output, filter the environment, time out and
   expect(existsSync(join(root, "marker"))).toBe(false)
 })
 
-function actions(calls: { name: string; args: Record<string, string | string[]> }[]) {
+function actions(calls: { name: string; args: Record<string, string | string[] | boolean> }[]) {
   return streamReply(
     {
       tool_calls: calls.map(({ name, args }, index) => ({
@@ -866,4 +867,209 @@ test("compacting without project sharing excludes hidden tool labels even after 
   expect(result.checkpoint.toolContext).toBe(false)
   expect(result.checkpoint.text).toContain("Fixed issue")
   expect(result.checkpoint.text).not.toContain("private/project.txt")
+})
+
+function localServer() {
+  writeFileSync(
+    join(root, "serve.js"),
+    `
+const http = require('node:http')
+const server = http.createServer((req, res) => {
+  console.log("request", req.url)
+  res.end("healthy")
+})
+server.listen(0, "127.0.0.1", () => console.log("ready", server.address().port))
+`,
+  )
+  return JSON.stringify(process.execPath) + " serve.js"
+}
+
+test("a plain server command yields a live listener, isolated logs and a scoped stop handle", async () => {
+  const jobs = new ProjectCommands()
+  const owner = jobs.session("one", new AbortController().signal)
+  const other = jobs.session("two", new AbortController().signal)
+  const cmd = localServer()
+  try {
+    const result = await owner.run(root, cmd, process.env.PATH!)
+    const id = result.processId!
+    expect(result.ok).toBe(true)
+    const address = owner.read(id)!.addresses[0]
+    expect(address).toStartWith("127.0.0.1:")
+    const url = "http://" + address + "/health"
+    expect(await (await fetch(url)).text()).toBe("healthy")
+    expect(other.list()).toEqual([])
+    expect(other.read(id)).toBeUndefined()
+    await expect(other.stop(id)).rejects.toThrow("this chat")
+    await owner.stop(id)
+    expect(owner.list()).toEqual([])
+    expect(owner.read(id)?.output).toContain("request /health")
+    expect(owner.read(id)?.status).toBe("Stopped")
+    expect(await fetch(url).catch(() => null)).toBeNull()
+  } finally {
+    jobs.shutdown()
+  }
+})
+
+test("shell exits, redirects, aborts, failed launches and foreground checks keep their semantics", async () => {
+  const jobs = new ProjectCommands()
+  const ctl = new AbortController()
+  const session = jobs.session("one", ctl.signal)
+  const cmd = localServer()
+  try {
+    expect(commandMode("npm run dev")).toBe("background")
+    expect(commandMode("npm run test:e2e")).toBe("foreground")
+    expect(commandMode("cargo build")).toBe("foreground")
+    expect(commandMode("pnpm run dev", false)).toBe("foreground")
+    expect(await session.run(root, "echo failed >&2; exit 5", process.env.PATH!, true)).toMatchObject({
+      ok: false,
+      status: "Exit 5",
+      output: "failed",
+    })
+    const start = await session.run(root, cmd + " >server.log 2>&1 &", process.env.PATH!)
+    const job = session.read(start.processId!)!
+    expect(job.running).toBe(true)
+    const url = "http://" + job.addresses[0]
+    expect(await (await fetch(url)).text()).toBe("healthy")
+    ctl.abort()
+    for (let i = 0; i < 30 && session.list().length; i++) await Bun.sleep(30)
+    expect(session.list()).toEqual([])
+    expect(await fetch(url).catch(() => null)).toBeNull()
+    const foreground = await jobs.run(
+      "two",
+      root,
+      cmd,
+      process.env.PATH!,
+      new AbortController().signal,
+      "foreground",
+      850,
+    )
+    expect(foreground.status).toBe("Timed out")
+    expect(foreground.processId).toBeUndefined()
+  } finally {
+    jobs.shutdown()
+  }
+})
+
+test("an approved server can be probed and its logs read in the same model turn, then stopped in the next", async () => {
+  const command = localServer()
+  const trace: string[] = []
+  let id = ""
+  let address = ""
+  await withFlint(
+    (body) => {
+      const last = body.messages.at(-1)!
+      trace.push(last.content)
+      switch (trace.length) {
+        case 1:
+          return actions([{ name: "run_command", args: { command, background: true } }])
+        case 2:
+          id = last.content.match(/Process id: ([a-f0-9]+)/)?.[1] || ""
+          address = last.content.match(/127\.0\.0\.1:\d+/)?.[0] || ""
+          if (!id || !address) return streamReply({ content: "Missing process." })
+          return actions([
+            { name: "run_command", args: { command: "curl -fsS --max-time 2 http://" + address + "/api" } },
+          ])
+        case 3:
+          return actions([{ name: "manage_process", args: { action: "logs", id } }])
+        case 4:
+          return streamReply({ content: "Verified." })
+        case 5:
+          return actions([{ name: "manage_process", args: { action: "stop", id } }])
+        default:
+          return streamReply({ content: "Stopped." })
+      }
+    },
+    async (r) => {
+      const project = r.addProject(root).id
+      const params = {
+        app: "agent" as const,
+        project,
+        choice: { engine: "flint" as const, model: "fixture" },
+        access: "auto" as const,
+      }
+      const approvals: string[] = []
+      async function finish(thread: string) {
+        while (r.active.has(thread)) {
+          const pending = r.read(thread).approval
+          if (pending) {
+            approvals.push(pending.detail)
+            r.decide(thread, pending.id, true)
+          }
+          await Bun.sleep(10)
+        }
+      }
+      try {
+        const t = await r.begin({ ...params, prompt: "Check the server" })
+        await finish(t.id)
+        expect(approvals[0]).toContain(command)
+        expect(approvals[1]).toContain("curl")
+        expect(trace[2]).toContain("healthy")
+        expect(trace[3]).toContain("request /api")
+        expect(r.commands.list(t.id)).toHaveLength(1)
+        expect(JSON.stringify(r.read(t.id))).not.toContain("request /api")
+        expect(JSON.stringify(r.read(t.id))).not.toContain(command)
+        await r.begin({ ...params, thread: t.id, prompt: "Stop it" })
+        await finish(t.id)
+        expect(approvals[2]).toContain(command)
+        expect(trace.at(-1)).toContain("Stopped " + id)
+        expect(await fetch("http://" + address).catch(() => null)).toBeNull()
+        r.remove(t.id)
+        expect(r.commands.read(t.id, id)).toBeUndefined()
+      } finally {
+        r.commands.shutdown()
+      }
+    },
+  )
+})
+
+test("denied background commands never spawn and project removal releases live processes", async () => {
+  const jobs = new ProjectCommands()
+  const ctl = new AbortController()
+  const session = jobs.session("thread", ctl.signal)
+  const tools = projectTools(root, {
+    signal: ctl.signal,
+    activity: () => {},
+    approve: async () => false,
+    path: process.env.PATH!,
+    access: "ask",
+    commands: session,
+  })
+  const denied = await tools.execute({
+    type: "toolCall",
+    id: "test",
+    name: "run_command",
+    arguments: { command: "touch denied", background: true },
+  })
+  expect(denied.isError).toBe(true)
+  expect(existsSync(join(root, "denied"))).toBe(false)
+  expect(session.list()).toEqual([])
+  const db = new Library(":memory:")
+  const r = new Runner(db)
+  try {
+    const p = r.addProject(root)
+    const thread = db.put({
+      kind: "thread" as const,
+      app: "agent" as const,
+      project: p.id,
+      id: "thread",
+      title: "a",
+      updated: 0,
+      messages: [],
+      choice: { engine: "flint" as const, model: "fixture" },
+    })
+    const result = await r.commands
+      .session(thread.id, ctl.signal)
+      .run(root, localServer(), process.env.PATH!, true)
+    const job = r.commands.read(thread.id, result.processId!)!
+    expect(job.running).toBe(true)
+    const url = "http://" + job.addresses[0]
+    expect(await (await fetch(url)).text()).toBe("healthy")
+    r.remove(p.id)
+    expect(r.commands.list(thread.id)).toHaveLength(0)
+    await Bun.sleep(600)
+    expect(await fetch(url).catch(() => null)).toBeNull()
+  } finally {
+    r.commands.shutdown()
+    db.close()
+  }
 })

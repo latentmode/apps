@@ -67,7 +67,16 @@ export function workingLimit(choice: Choice, services: ModelLimits) {
 }
 export const compactRatio = 0.75
 export type WebSource = { title: string; url: string }
+export type BackgroundProcess = {
+  id: string
+  command: string
+  addresses: string[]
+  running: boolean
+  status: string
+  output: string
+}
 export type ToolDetail = {
+  processId?: string
   kind: "patch" | "command" | "web" | "subagent"
   body: string
   sources?: WebSource[]
@@ -84,7 +93,7 @@ export type BrowserCommand = {
   format?: string
   offset?: string
 }
-export type ToolStep = { id: string; label: string; kind: ToolDetail["kind"] }
+export type ToolStep = { id: string; label: string; kind: ToolDetail["kind"]; processId?: string }
 export type Line = {
   turn?: string
   fallback?: { requested: string; used: string }
