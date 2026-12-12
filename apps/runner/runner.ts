@@ -2,6 +2,8 @@ import { proposedText, validateWriting } from "../../packages/protocol/manuscrip
 import {
   accessModes,
   type Approval,
+  type ReplyCursor,
+  type ReplyUpdate,
   type Surface,
   engines,
   surfaces,
@@ -27,6 +29,7 @@ function clean(v: unknown, limit: number, required = false) {
 
 export class Runner {
   active = new Map<string, AbortController>()
+  private live = new Map<string, Thread>()
   private pending = new Map<string, { request: Approval; finish: (allow: boolean) => void }>()
   constructor(
     public db: Library,
@@ -133,10 +136,33 @@ export class Runner {
     return approval ? { ...t, approval } : t
   }
   items(app: Surface) {
-    return this.db.forApp(app).map((item) => (item.kind === "thread" ? this.withApproval(item) : item))
+    return this.db
+      .forApp(app)
+      .map((item) => (item.kind === "thread" ? this.withApproval(this.live.get(item.id) ?? item) : item))
   }
   read(id: string) {
-    return this.withApproval(this.item(id, "thread"))
+    return this.withApproval(this.live.get(id) ?? this.item(id, "thread"))
+  }
+  poll({ id, turn, offset, updated }: ReplyCursor): Thread | ReplyUpdate | null {
+    const t = this.live.get(id) ?? this.item(id, "thread")
+    const tail = t.messages.at(-1)
+    if (
+      !turn ||
+      turn !== tail?.turn ||
+      typeof offset !== "number" ||
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      offset > tail.text.length
+    )
+      return this.withApproval(t)
+    if (updated === t.updated && offset === tail.text.length) return null
+    return {
+      kind: "update",
+      id,
+      updated: t.updated,
+      approval: this.pending.get(id)?.request,
+      line: { ...tail, text: tail.text.slice(offset) },
+    }
   }
   decide(id: string, requestId: string, allow: boolean) {
     const pending = this.pending.get(id)
@@ -220,6 +246,7 @@ export class Runner {
     }
     const same = prev && b.fork == null
     const line: Line = {
+      turn: app === "agent" ? uid() : undefined,
       writing,
       role: "assistant",
       badge: character?.title || names[choice.engine],
@@ -242,9 +269,21 @@ export class Runner {
     const controller = new AbortController()
     this.db.put(thread)
     this.active.set(thread.id, controller)
+    // Serve in-flight Agent progress from memory. Keep durable checkpoints during long turns
+    // and always persist before permission decisions and at the end of a turn.
+    const streaming = app === "agent"
+    if (streaming) this.live.set(thread.id, thread)
     let last = 0
+    let save: ReturnType<typeof setTimeout> | undefined
     const checkpoint = () => {
-      if (Date.now() - last > 100) {
+      if (streaming) {
+        this.db.stamp(thread)
+        // Flush even when the client pauses to run a long tool after emitting a single chunk.
+        save ??= setTimeout(() => {
+          save = undefined
+          this.db.put(thread)
+        }, 750)
+      } else if (Date.now() - last >= 100) {
         this.db.put(thread)
         last = Date.now()
       }
@@ -261,6 +300,10 @@ export class Runner {
           access === "full" ? Promise.resolve(true) : this.ask(thread, controller.signal, title, detail),
         text: (part) => {
           line.text += part
+          checkpoint()
+        },
+        fallback: (requested, used) => {
+          line.fallback = { requested, used }
           checkpoint()
         },
         activity: (msg) => {
@@ -285,6 +328,8 @@ export class Runner {
           line.error = "Stopped"
         }
         this.pending.get(thread.id)?.finish(false)
+        clearTimeout(save)
+        this.live.delete(thread.id)
         this.active.delete(thread.id)
         this.db.put(thread)
       })

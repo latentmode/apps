@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client"
 import App from "./App"
 import { scenes } from "./shared"
 import "./styles.css"
+import "../../apps/agent/agent.css"
 
 const root = createRoot(document.getElementById("root")!)
 if (scenes) {

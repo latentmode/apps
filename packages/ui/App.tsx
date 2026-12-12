@@ -17,27 +17,13 @@ import {
   RefreshCw,
   FileDiff,
   Globe,
-  Sun,
-  Moon,
   UserRound,
   Ellipsis,
 } from "lucide-react"
 import { ModelSettings } from "./ModelSettings"
 import { Review, ProjectDialog } from "../../apps/agent/Projects"
+import { api, usePref, agent, appName, surface, native, Dialog, Field, IconButton } from "./shared"
 import {
-  api,
-  usePref,
-  agent,
-  appName,
-  surface,
-  native,
-  Dialog,
-  Field,
-  IconButton,
-  shortModel,
-} from "./shared"
-import {
-  names,
   type Item,
   type Story,
   type Character,
@@ -45,6 +31,9 @@ import {
   type Services,
   type Project,
   type Snapshot,
+  type ReplyUpdate,
+  cursor,
+  mergeReply,
   type Choice,
   type Send,
   type Access,
@@ -53,142 +42,6 @@ import { Conversation, type ConversationProps } from "./Conversation"
 
 const byDate = (a: Item, b: Item) => b.updated - a.updated
 const empty: Services = { flint: [], agents: {}, router: false }
-function Preferences({
-  close,
-  services,
-  update,
-  model,
-  setModel,
-  theme,
-  setTheme,
-}: {
-  close: () => void
-  services: Services
-  update: (v: Services) => void
-  model: string
-  setModel: (v: string) => void
-  theme: string
-  setTheme: (s: string) => void
-}) {
-  const [key, type] = useState(""),
-    [id, edit] = useState(model),
-    [error, fail] = useState(""),
-    [busy, pending] = useState(false)
-  async function refresh() {
-    pending(true)
-    try {
-      update(await api<Services>("models"))
-    } catch (e) {
-      fail(String(e))
-    } finally {
-      pending(false)
-    }
-  }
-  async function apply() {
-    pending(true)
-    try {
-      if (key.trim()) update(await api<Services>("router", { key: key.trim() }))
-      setModel(id.trim())
-      close()
-    } catch (e) {
-      fail(String(e))
-    } finally {
-      pending(false)
-    }
-  }
-  return (
-    <Dialog title="Settings" close={close}>
-      <Modal.Body className="gap-4">
-        <div className="bar">
-          <b>Appearance</b>
-          <span className="space" />
-          <Button
-            size="sm"
-            variant={theme === "dark" ? "secondary" : "ghost"}
-            onPress={() => setTheme("dark")}
-          >
-            <Moon />
-            Dark
-          </Button>
-          <Button
-            size="sm"
-            variant={theme === "light" ? "secondary" : "ghost"}
-            onPress={() => setTheme("light")}
-          >
-            <Sun />
-            Light
-          </Button>
-        </div>
-        <div>
-          <div className="bar">
-            <b>This Mac</b>
-            <span className="space" />
-            <IconButton label="Refresh connections" disabled={busy} onPress={refresh}>
-              <RefreshCw />
-            </IconButton>
-          </div>
-          <div className="service">
-            Flint<span>{services.flint.length ? shortModel(services.flint[0]) : "No model running"}</span>
-          </div>
-          {agent &&
-            (["codex", "claude", "agy"] as const).map((e) => (
-              <div className="service" key={e}>
-                {names[e]}
-                <span>{services.agents[e] ? "CLI installed" : "Not installed"}</span>
-              </div>
-            ))}
-          <p className="sub">
-            {agent
-              ? "Coding agents use the sign-in and permissions of their official clients."
-              : "Load a model in Flint and refresh here to use it locally."}
-          </p>
-        </div>
-        <div className="bar">
-          <b>OpenRouter</b>
-          <span className="space" />
-          {services.router && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onPress={async () => {
-                try {
-                  update(await api<Services>("router", { key: "" }))
-                  type("")
-                } catch (e) {
-                  fail(String(e))
-                }
-              }}
-            >
-              Remove key
-            </Button>
-          )}
-        </div>
-        <Field
-          title="API key"
-          secret
-          hint={services.router ? "Connected · enter a replacement" : "sk-or-…"}
-          value={key}
-          set={type}
-        />
-        <Field title="Model ID" hint="provider/model-name" value={id} set={edit} limit={255} />
-        <p className="sub">
-          Keys entered here are stored in macOS Keychain. Selecting OpenRouter sends the conversation to that
-          service and may incur charges.
-        </p>
-        {error && <p className="error">{error}</p>}
-      </Modal.Body>
-      <Modal.Footer>
-        <Button variant="ghost" onPress={close}>
-          Cancel
-        </Button>
-        <Button onPress={apply} isDisabled={busy || (!!key && !id.trim())}>
-          Save
-        </Button>
-      </Modal.Footer>
-    </Dialog>
-  )
-}
-
 const subject = { chat: "chat", scenes: "story", agent: "task" }[surface]
 export default function App({ scenes }: { scenes?: typeof import("../../apps/scenes") }) {
   const [items, replace] = useState<Item[]>([])
@@ -209,9 +62,9 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
   })
   const [custom, edit] = useState<Character>()
   const [dialog, modal] = useState("")
-  const [settingsPage, setSettingsPage] = useState(!agent && !native && location.hash === "#settings")
+  const [settingsPage, setSettingsPage] = useState(!native && location.hash === "#settings")
   useEffect(() => {
-    if (agent || native) return
+    if (native) return
     const sync = () => {
       setSettingsPage(location.hash === "#settings")
       slide(false)
@@ -221,10 +74,6 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
   }, [])
   function openPreferences() {
     slide(false)
-    if (agent) {
-      modal("settings")
-      return
-    }
     if (settingsPage) return
     if (!native) history.pushState({ fromWorkspace: true }, "", "#settings")
     setSettingsPage(true)
@@ -257,9 +106,15 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
   async function refresh() {
     try {
       const state = await api<Snapshot>("state", { app: surface })
-      replace((old) =>
-        state.items.map((i) => old.find((o) => o.id === i.id && o.updated > i.updated) || i).sort(byDate),
-      )
+      replace((old) => {
+        const known = new Map(old.map((i) => [i.id, i]))
+        return state.items
+          .map((i) => {
+            const current = known.get(i.id)
+            return current && current.updated >= i.updated ? current : i
+          })
+          .sort(byDate)
+      })
       configure(state.services)
       report("")
       load(true)
@@ -295,16 +150,21 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
   useEffect(() => {
     if (!active) return
     let mounted = true
+    const views = new Map(
+      threads.filter((t) => t.messages.at(-1)?.status === "running").map((t) => [t.id, t]),
+    )
     let id: ReturnType<typeof setTimeout>
     async function poll() {
       try {
         await Promise.all(
-          active.split(",").map(async (id) => {
-            const t = await api<Thread>("poll", { id })
-            if (mounted) {
-              upsert(t)
-              report("")
-            }
+          Array.from(views, async ([id, view]) => {
+            const update = await api<Thread | ReplyUpdate | null>("poll", cursor(view))
+            if (!mounted) return
+            report("")
+            if (!update) return
+            const t = mergeReply(view, update)
+            views.set(id, t)
+            upsert(t)
           }),
         )
       } catch {
@@ -496,19 +356,26 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
     )
   }
   const recents = threads.filter((t) => !t.story)
-  const filtered = items
-    .filter((i) => i.kind !== "thread" || !i.story)
-    .filter(
-      (i) =>
-        !query ||
-        [
-          i.title,
-          i.kind === "thread" ? i.messages.map((m) => m.text).join(" ") : i.kind === "story" ? i.text : "",
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(query.toLowerCase()),
-    )
+  const filtered =
+    dialog !== "search"
+      ? []
+      : items
+          .filter((i) => i.kind !== "thread" || !i.story)
+          .filter(
+            (i) =>
+              !query ||
+              [
+                i.title,
+                i.kind === "thread"
+                  ? i.messages.map((m) => m.text).join(" ")
+                  : i.kind === "story"
+                    ? i.text
+                    : "",
+              ]
+                .join(" ")
+                .toLowerCase()
+                .includes(query.toLowerCase()),
+          )
   const title = agent ? project?.title || "Latent Agent" : story?.title || character?.title || thread?.title
   return (
     <div
@@ -561,7 +428,11 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
               </div>
               {projects.map((p) => (
                 <div key={p.id}>
-                  <div className={"threadRow " + (project === p ? "current" : "")}>
+                  <div
+                    className={
+                      "threadRow " + (project === p && !settingsPage ? (thread ? "parent" : "current") : "")
+                    }
+                  >
                     <button className="threadBtn" onClick={() => pick(p)}>
                       <Folder />
                       <span className="ellipsis">{p.title}</span>
@@ -575,12 +446,6 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
                   )}
                 </div>
               ))}
-              {!projects.length && (
-                <button className="minor" onClick={() => startProject(true)}>
-                  <Plus />
-                  Create project
-                </button>
-              )}
             </>
           ) : (
             <>
@@ -654,7 +519,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
             </span>
           </button>
           {agent && (
-            <IconButton label="Settings" onPress={openPreferences}>
+            <IconButton label="Settings" active={settingsPage} onPress={openPreferences}>
               <Settings />
             </IconButton>
           )}
@@ -663,7 +528,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
       <main className="main bg-surface shadow-surface">
         {settingsPage && (
           <ModelSettings
-            previous={scenes ? "Scenes" : "Chat"}
+            previous={agent ? "Agent" : scenes ? "Scenes" : "Chat"}
             back={exitPreferences}
             toggleSidebar={toggle}
             services={services}
@@ -682,9 +547,9 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
               </IconButton>
             </span>
             {agent && project ? (
-              <button className="projectTitle ellipsis" onClick={() => modal("search")}>
+              <button className="projectTitle" onClick={() => modal("search")}>
                 <Folder size={15} />
-                {title}
+                <span className="ellipsis">{title}</span>
                 <ChevronDown size={14} />
               </button>
             ) : (
@@ -759,17 +624,6 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
         )}
       </main>
       {scenes && dialog === "story" && <scenes.NewStory {...libraryProps} close={close} />}
-      {agent && dialog === "settings" && (
-        <Preferences
-          close={close}
-          services={services}
-          update={configure}
-          model={routerModel}
-          setModel={setModel}
-          theme={theme}
-          setTheme={themeTo}
-        />
-      )}
       {dialog === "search" && (
         <Dialog title="Search" close={close} wide>
           <Modal.Body>

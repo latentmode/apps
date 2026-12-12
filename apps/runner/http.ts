@@ -82,7 +82,7 @@ export function serve(runner: Runner, token: string, dist: string, port: number)
           case "/api/send":
             return json(await runner.begin(data))
           case "/api/poll":
-            return json(runner.read(data.id))
+            return json(runner.poll(data))
           case "/api/permission":
             return json(runner.decide(data.id, data.requestId, data.allow))
           case "/api/stop":

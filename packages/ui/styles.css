@@ -718,7 +718,7 @@ small,
     max-width: 235px;
   }
 }
-.starters .ideas {
+.taskIdeas .ideas {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -851,8 +851,8 @@ small,
 }
 .messages {
   display: flex;
-  gap: 21px;
-  padding: 25px 0 15px;
+  gap: 15px;
+  padding: 16px 0 10px;
 }
 .personaLabel {
   font-size: 12px;
@@ -871,7 +871,7 @@ small,
 }
 .user .balloon {
   background: var(--soft);
-  padding: 10px 16px;
+  padding: 8px 14px;
   font-size: 14px;
   max-width: 92%;
   line-height: 1.65;
@@ -1012,11 +1012,6 @@ small,
 .actions svg {
   width: 14px;
   height: 14px;
-}
-.log {
-  font-size: 12px;
-  color: var(--ghost);
-  padding: 5px 0;
 }
 .notice,
 .error {
@@ -1197,38 +1192,6 @@ small,
   outline: none;
   padding: 3px 6px 13px;
 }
-.review {
-  width: min(48%, 545px);
-  min-width: 275px;
-  overflow: auto;
-  background: var(--nav);
-  padding: 12px 16px;
-  border-radius: 15px;
-  margin: 4px 12px 12px 0;
-}
-.review .bar {
-  font-size: 13px;
-}
-.diff {
-  padding-top: 16px;
-  font-size: 12px;
-}
-.diff pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  padding: 9px 0;
-}
-.plus {
-  background: #38ad691b;
-  color: #49b57e;
-}
-.minus {
-  background: #cb625b20;
-  color: #db7771;
-}
-.hunk {
-  color: #819fe4;
-}
 .pop.modal__dialog {
   width: 100%;
   border-radius: 22px;
@@ -1307,7 +1270,6 @@ small,
   opacity: 0;
   cursor: pointer;
 }
-.service,
 .searchRow {
   display: flex;
   align-items: center;
@@ -1315,7 +1277,6 @@ small,
   font-size: 13px;
   padding: 7px 0;
 }
-.service span,
 .searchRow small {
   font-size: 12px;
   color: var(--ghost);
@@ -1392,13 +1353,6 @@ small,
   .characters {
     grid-template-columns: repeat(2, 1fr);
   }
-  .review {
-    position: absolute;
-    inset: 0;
-    width: auto;
-    margin: 0;
-    z-index: 2;
-  }
   .left > span.ellipsis {
     display: none;
   }
@@ -1407,7 +1361,7 @@ small,
   .contentWidth {
     width: calc(100% - 28px);
   }
-  .starters .ideas {
+  .taskIdeas .ideas {
     max-width: 280px;
   }
   .ideas button {
@@ -1545,7 +1499,7 @@ small,
 }
 .prefsContent {
   width: min(640px, calc(100% - 84px));
-  margin: clamp(8px, 4vh, 50px) auto 52px;
+  margin: clamp(6px, 2vh, 24px) auto 36px;
 }
 .prefsContent h1 {
   font-size: 28px;
@@ -1561,7 +1515,7 @@ small,
   letter-spacing: -0.016em;
 }
 .prefsContent section {
-  padding: 25px 0;
+  padding: 18px 0;
 }
 .prefsContent section + section {
   border-top: 1px solid var(--stroke);

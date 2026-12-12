@@ -5,7 +5,15 @@ import { serve } from "../apps/runner/http"
 import { project, changes } from "../apps/runner/projects"
 import { argsFor, transcript } from "../apps/runner/sessions"
 import { history, instructions } from "../apps/runner/providers"
-import { type Character, type Story, type Send, type Thread, uid } from "../packages/protocol"
+import {
+  cursor,
+  mergeReply,
+  type Character,
+  type Story,
+  type Send,
+  type Thread,
+  uid,
+} from "../packages/protocol"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { mkdtempSync, rmSync, statSync } from "node:fs"
@@ -183,6 +191,74 @@ test("the current prompt sets the task and travels over stdin", () => {
   expect(transcript([...lines, { role: "user", text: "Continue" }])).toBe(
     "Previous conversation:\nuser: Hello\n\nCurrent request:\nContinue",
   )
+})
+
+test("long tasks preserve the first instruction, recent progress and the complete current request", () => {
+  const query = "Review the new tests. " + "x".repeat(43000)
+  const text = transcript([
+    { role: "user", text: "Keep the existing API." },
+    { role: "assistant", text: "a".repeat(60000) },
+    { role: "user", text: "Fix the parser." },
+    { role: "assistant", text: "Updated parser.ts." },
+    { role: "user", text: query },
+  ])
+  expect(text).toContain("Keep the existing API.")
+  expect(text).toContain("Earlier context omitted")
+  expect(text).toContain("Updated parser.ts.")
+  expect(text.endsWith(query)).toBe(true)
+  expect(text.length).toBeLessThan(40100 + query.length)
+})
+
+test("Agent polling streams only new text and recovers when another turn starts", async () => {
+  let output!: import("../apps/runner/providers").Run
+  let done!: () => void
+  const runner = new Runner(
+    db,
+    async (r) =>
+      new Promise<void>((resolve) => {
+        output = r
+        done = resolve
+      }),
+  )
+  const project = runner.addProject(tmp, false).id
+  const request: Send = {
+    ...send,
+    app: "agent",
+    project,
+    access: "auto",
+    choice: { engine: "codex", model: "" },
+  }
+  const view = await runner.begin(request)
+  expect(runner.poll(cursor(view))).toBeNull()
+  output.text("Hello 👋")
+  const first = runner.poll(cursor(view))!
+  expect(first.kind).toBe("update")
+  const mid = mergeReply(view, first)
+  expect(mid.messages.at(-1)?.text).toBe("Hello 👋")
+  expect(mergeReply(mid, first)).toBe(mid)
+  expect(runner.poll(cursor(mid))).toBeNull()
+  output.fallback!("missing", "available")
+  output.activity("Running a command")
+  output.text(" world")
+  const more = runner.poll(cursor(mid))!
+  if (more.kind !== "update") throw Error("Expected an incremental update")
+  expect(more.line.text).toBe(" world")
+  const final = mergeReply(mid, more)
+  expect(final.messages[0]).toBe(view.messages[0])
+  expect(final.messages.at(-1)?.fallback?.used).toBe("available")
+  expect(runner.poll({ id: view.id })?.kind).toBe("thread")
+  expect(runner.poll({ ...cursor(mid), offset: 1000 })?.kind).toBe("thread")
+  done()
+  await Bun.sleep(1)
+  expect(mergeReply(final, runner.poll(cursor(final))!)).toEqual(db.get(view.id) as Thread)
+  await runner.begin({ ...request, thread: view.id })
+  expect(runner.poll(cursor(final))?.kind).toBe("thread")
+  output.text("Next")
+  expect(runner.read(view.id).messages.at(-1)?.text).toBe("Next")
+  await Bun.sleep(800)
+  expect((db.get(view.id) as Thread).messages.at(-1)?.text).toBe("Next")
+  done()
+  await Bun.sleep(1)
 })
 
 test("decisions belong to one live request, survive reload, and clear on Stop", async () => {

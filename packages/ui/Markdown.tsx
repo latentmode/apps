@@ -1,4 +1,5 @@
 import { Markdown as HeroMarkdown, type MarkdownProps } from "@heroui-pro/react/markdown"
+import { memo } from "react"
 import remend from "remend"
 import { native } from "./shared"
 
@@ -31,7 +32,7 @@ const components: MarkdownProps["components"] = {
   ),
 }
 
-export default function Markdown({ text, streaming }: { text: string; streaming: boolean }) {
+function Markdown({ text, streaming }: { text: string; streaming: boolean }) {
   // Repair only the visible partial answer. History, edits and Copy use the exact response.
   const visible = streaming ? remend(text, { linkMode: "text-only" }) : text
   return (
@@ -40,3 +41,5 @@ export default function Markdown({ text, streaming }: { text: string; streaming:
     </HeroMarkdown>
   )
 }
+
+export default memo(Markdown)

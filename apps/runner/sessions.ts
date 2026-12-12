@@ -32,14 +32,37 @@ export function argsFor(engine: Engine, access: Access) {
       throw Error("Unknown coding agent.")
   }
 }
+// Keep role labels and mark any gaps in the bounded conversation history.
+// Keep the current request intact and retain the opening instruction on long projects.
 export function transcript(lines: Line[]) {
-  const previous = lines
-    .slice(0, -1)
-    .map((l) => l.role + ": " + l.text)
-    .join("\n\n")
-    .slice(-40000)
   const request = lines.at(-1)?.text || ""
-  return previous ? "Previous conversation:\n" + previous + "\n\nCurrent request:\n" + request : request
+  if (lines.length < 2) return request
+  const context: string[] = []
+  const limit = 40_000
+  const gap = "[Earlier context omitted]"
+  const first = lines[0]
+  const opening = first.role + ": " + first.text.slice(0, 2000) + (first.text.length > 2000 ? "…" : "")
+  let remaining = limit - opening.length - gap.length - 4
+  for (let i = lines.length - 2; i >= 0; i--) {
+    const { role, text } = lines[i]
+    const entry = role + ": " + text
+    if (i === 0 && entry.length <= remaining + opening.length + gap.length + 4) {
+      context.push(entry)
+      break
+    }
+    if (entry.length > remaining) {
+      // If even the preceding message does not fit, keep its head and conclusion.
+      if (!context.length && i > 0) {
+        const edge = Math.floor((remaining - 10) / 2)
+        context.push(entry.slice(0, edge) + "\n[…]\n" + entry.slice(-edge))
+      }
+      context.push(gap, opening)
+      break
+    }
+    context.push(entry)
+    remaining -= entry.length + 2
+  }
+  return "Previous conversation:\n" + context.reverse().join("\n\n") + "\n\nCurrent request:\n" + request
 }
 
 // ACP's default mode can still write workspace files. Give Ask turns their own settings

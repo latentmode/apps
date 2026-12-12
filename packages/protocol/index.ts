@@ -30,6 +30,8 @@ export type Character = Entry & {
 export type Story = Entry & { kind: "story"; text: string; notes: string; cast: string[] }
 export type Project = Entry & { kind: "project"; path: string }
 export type Line = {
+  turn?: string
+  fallback?: { requested: string; used: string }
   writing?: Writing
   role: "user" | "assistant"
   text: string
@@ -49,6 +51,36 @@ export type Thread = Entry & {
   messages: Line[]
   choice: Choice
 }
+// The active reply is append-only. A new turn gets a fresh ID, even on the same thread.
+export type ReplyCursor = { id: string; updated?: number; turn?: string; offset?: number }
+export type ReplyUpdate = {
+  kind: "update"
+  id: string
+  updated: number
+  approval?: Approval
+  line: Line
+}
+export function cursor(t: Thread): ReplyCursor {
+  const last = t.messages.at(-1)
+  return last?.turn
+    ? { id: t.id, updated: t.updated, turn: last.turn, offset: last.text.length }
+    : { id: t.id }
+}
+export function mergeReply(t: Thread, result: ReplyUpdate | Thread): Thread {
+  if (result.kind === "thread") return result
+  const last = t.messages.at(-1)!
+  if (t.id !== result.id || !last.turn || last.turn !== result.line.turn)
+    throw Error("Reply changed. Reload this task.")
+  if (result.updated <= t.updated) return t
+  const tail = { ...result.line, text: last.text + result.line.text }
+  return {
+    ...t,
+    updated: result.updated,
+    approval: result.approval,
+    messages: [...t.messages.slice(0, -1), tail],
+  }
+}
+
 export type Item = Project | Thread | Story | Character
 export type Send = {
   writing?: Writing

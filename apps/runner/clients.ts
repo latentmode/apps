@@ -168,9 +168,7 @@ function codex(r: Run, prompt: string, write: Write): Client {
           fallback &&
           !catalog.some((m: Packet) => m.id === configured || m.model === configured)
         ) {
-          r.activity(
-            "Using the account default " + fallback.id + " because " + configured + " is unavailable.",
-          )
+          r.fallback?.(configured, fallback.id)
           startTurn(fallback.id)
         } else startTurn()
       } else if (method === "item/agentMessage/delta") {

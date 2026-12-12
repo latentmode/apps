@@ -49,7 +49,7 @@ The selection applies to the next request. Stop a running turn before switching 
 
 ![Latent Agent showing a coding conversation and a Git diff in the project changes pane](docs/images/agent.png)
 
-**Project changes** shows Git status and tracked diffs at the repository root. Removing a project from Agent removes its task records and leaves the folder on disk.
+**Project changes** groups tracked diffs by file and shows Git status at the repository root. Expand a file to inspect its additions and deletions. Removing a project from Agent removes its task records and leaves the folder on disk.
 
 ## Build and install
 
@@ -80,7 +80,7 @@ The runner reads Flint's port and key from macOS preferences. A foreground runne
 Agent starts a fresh client session in the project for each request and supplies recent conversation context. It exchanges prompts and decisions over standard input and output. Clients handle sign-in, quotas, and organization policies. The access menu is hidden for text-only providers.
 
 - **Antigravity** uses `agy acp`. Run `agy login` if prompted to sign in. Ask permission uses a temporary CLI settings folder for the turn, with explicit prompts for writes, commands, and MCP tools. It preserves existing ask and deny rules and leaves global settings unchanged.
-- **Codex** uses `codex app-server` over standard input. If the configured OpenAI model is missing from the complete account catalog, Agent uses the catalog default for that turn and records the switch under actions.
+- **Codex** uses `codex app-server` over standard input. If the configured OpenAI model is missing from the complete account catalog, Agent uses the catalog default for that turn and displays the model beside the reply controls. Select its name to see why it changed.
 - **Claude Code** uses its bidirectional JSON stream. The CLI receives the chosen permission mode and sends tool requests back to Agent.
 
 The provider wiring follows the [T3 Code adapters](https://github.com/pingdotgg/t3code/tree/main/apps/server/src/orchestration-v2/Adapters). Latent uses the clients installed on this Mac.
@@ -116,6 +116,8 @@ The [Swift host](native) uses AppKit and WebKit. The [shared React UI](packages/
 bun run build
 bun test tests
 ```
+
+See the [Agent audit](docs/agent-audit.md) for the layout review, streaming measurements and coding test. Run `bun scripts/bench-agent.ts` to reproduce the local streaming benchmark without contacting a provider.
 
 With port 3300 free, run `bun run start` for a foreground runner. To open an app in a browser against an existing runner, choose one of the following commands.
 

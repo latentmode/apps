@@ -90,10 +90,13 @@ export class Library {
       JSON.parse(new TextDecoder().decode(Bun.gunzipSync(blob)))
     return { before: rows[1] ? decode(rows[1].snapshot) : null, after: decode(rows[0].snapshot) }
   }
-  put<T extends Item>(item: T, kind?: RevisionKind, detail = ""): T {
-    const initial = item.kind === "story" && !item.updated && !this.get(item.id)
+  stamp(item: Item) {
     this.last = Math.max(this.last + 1, Date.now())
     item.updated = this.last
+  }
+  put<T extends Item>(item: T, kind?: RevisionKind, detail = ""): T {
+    const initial = item.kind === "story" && !item.updated && !this.get(item.id)
+    this.stamp(item)
     const write = () =>
       this.db.run("INSERT OR REPLACE INTO records(id,value) VALUES (?,?)", [item.id, JSON.stringify(item)])
     if (item.kind === "story") {

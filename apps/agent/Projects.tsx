@@ -1,6 +1,6 @@
-import { useState, useEffect } from "react"
+import { useState, useEffect, memo } from "react"
 import { Button, Modal } from "@heroui/react"
-import { FolderOpen, RefreshCw, X } from "lucide-react"
+import { ChevronRight, FolderOpen, RefreshCw, X } from "lucide-react"
 import { api, Field, Dialog, IconButton, native } from "../../packages/ui/shared"
 import type { Project } from "../../packages/protocol"
 export function ProjectDialog({
@@ -111,29 +111,74 @@ export function Review({
           <X />
         </IconButton>
       </div>
-      <div className="diff">
-        <pre>{change.status}</pre>
-        {change.diff && (
-          <pre>
-            {change.diff.split("\n").map((line, i) => (
-              <div
-                key={i}
-                className={
-                  line.startsWith("+")
-                    ? "plus"
-                    : line.startsWith("-")
-                      ? "minus"
-                      : line.startsWith("@@")
-                        ? "hunk"
-                        : ""
-                }
-              >
-                {line || " "}
-              </div>
-            ))}
-          </pre>
-        )}
-      </div>
+      <Changes {...change} />
     </aside>
   )
 }
+
+// Keep the patch out of the reply render path. Preserve metadata and hunk content.
+const Changes = memo(function Changes({ status, diff }: { status: string; diff: string }) {
+  if (!diff) return <pre className="gitStatus">{status}</pre>
+  return (
+    <div className="diff">
+      {diff
+        .replace(/\n$/, "")
+        .split(/\n(?=diff --git )/)
+        .map((file, index) => {
+          const lines = file.split("\n")
+          const header = lines[0].startsWith("diff --git ") ? lines.shift()! : ""
+          const start = lines.findIndex((l) => l.startsWith("@@"))
+          const meta = lines.splice(0, start < 0 ? lines.length : start)
+          const path =
+            meta.find((l) => l.startsWith("+++ b/"))?.slice(6) ??
+            meta.find((l) => l.startsWith("--- a/"))?.slice(6) ??
+            (header.split(" b/").at(-1) || "Changes")
+          const notes = meta.filter(
+            (l) => !l.startsWith("index ") && !/^(--- a\/|\+\+\+ b\/|(?:---|\+\+\+) \/dev\/null)/.test(l),
+          )
+          const added = lines.filter((l) => l.startsWith("+")).length
+          const removed = lines.filter((l) => l.startsWith("-")).length
+          return (
+            <details key={path + index} open className="patch">
+              <summary title={header || path}>
+                <ChevronRight size={13} />
+                <span className="grow ellipsis">{path}</span>
+                {!!added && <span className="added">+{added}</span>}
+                {!!removed && <span className="removed">−{removed}</span>}
+              </summary>
+              <pre>
+                {notes.map((line, i) => (
+                  <div key={i} className="hunk">
+                    {line}
+                  </div>
+                ))}
+                {lines.map((line, i) => (
+                  <div
+                    key={i}
+                    className={
+                      line.startsWith("+")
+                        ? "plus"
+                        : line.startsWith("-")
+                          ? "minus"
+                          : line.startsWith("@@")
+                            ? "hunk"
+                            : ""
+                    }
+                  >
+                    {line || " "}
+                  </div>
+                ))}
+              </pre>
+            </details>
+          )
+        })}
+      <details className="patch">
+        <summary>
+          <ChevronRight size={13} />
+          Git status
+        </summary>
+        <pre>{status}</pre>
+      </details>
+    </div>
+  )
+})

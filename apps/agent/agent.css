@@ -1,0 +1,385 @@
+/* Navigation and project context */
+.agent .brand {
+  height: 56px;
+}
+.agent.native .brand {
+  height: 68px;
+  padding-top: 22px;
+}
+.agent .side nav {
+  gap: 2px;
+}
+.agent .navBtn,
+.agent .minor {
+  height: 32px;
+  border-radius: 9px;
+}
+.agent .threadRow {
+  height: 31px;
+  border-radius: 8px;
+}
+.agent .threadRow.parent .threadBtn {
+  color: var(--strong);
+  font-weight: 560;
+}
+.agent .group {
+  margin: 14px 0 1px;
+}
+.agent .children {
+  margin: 1px 0 5px 18px;
+  padding-left: 6px;
+  border-left: 1px solid var(--stroke);
+}
+.agent .children .threadRow {
+  height: 29px;
+}
+.agent .children .threadBtn {
+  padding-left: 9px;
+  font-size: 12.5px;
+}
+.agent .top {
+  flex-basis: 50px;
+  padding-inline: 16px 12px;
+}
+.agent.native .top {
+  flex-basis: 54px;
+  padding-top: 6px;
+}
+.projectTitle {
+  gap: 7px;
+  color: var(--strong);
+}
+.projectTitle svg {
+  color: var(--ghost);
+}
+.agent .welcomeTitle h2 {
+  font-size: 26px;
+}
+.agent .welcomeTitle {
+  gap: 7px;
+}
+.agent .welcomeTitle p {
+  font-size: 13px;
+}
+.agent .appMark {
+  width: 32px;
+  height: 32px;
+  margin-bottom: 4px;
+}
+.agent .starters {
+  gap: 18px;
+}
+.agent .projectButtons {
+  flex-wrap: wrap;
+}
+
+/* Keep the prompt and its shortcuts together, including when the review pane is open. */
+.agent .fresh {
+  justify-content: safe center;
+  overflow: auto;
+}
+.agent .fresh .writebox {
+  padding: 16px 0 clamp(32px, 9vh, 88px);
+}
+.taskHeading {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 0 2px 16px;
+}
+.taskHeading .appMark {
+  width: 26px;
+  height: 26px;
+  margin: 0;
+}
+.taskHeading h2 {
+  font-size: clamp(20px, 4cqw, 26px);
+  font-weight: 570;
+  letter-spacing: -0.038em;
+  line-height: 1.25;
+}
+.agent .taskIdeas {
+  display: block;
+  margin-top: 9px;
+}
+.taskIdeas .ideas {
+  justify-content: flex-start;
+  gap: 5px;
+  max-width: none;
+}
+.taskIdeas .ideas button {
+  padding: 6px 10px;
+  border: none;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--ghost);
+  min-width: 0;
+}
+.taskIdeas .ideas button:hover {
+  color: var(--strong);
+}
+.agent .ongoing .writebox {
+  padding-block: 8px 14px;
+}
+.agent .composer {
+  border-radius: 16px;
+}
+.agent .composer .prompt-input__textarea.textarea {
+  padding: 12px 16px 4px;
+  min-height: 41px;
+  margin-bottom: 49px;
+  font-size: 14px;
+}
+.agent .composer .prompt-input__toolbar {
+  padding: 4px 10px 9px 8px;
+}
+.agent .composer .send {
+  width: 32px;
+  height: 32px;
+}
+.agent .composer .prompt-input__toolbar-end {
+  gap: 6px;
+}
+
+/* A reply stays in one column regardless of the length of the tool output. */
+.agent .messages {
+  gap: 12px;
+  padding-block: 12px;
+}
+.agent .assistant,
+.agent .assistant .responseBody {
+  width: 100%;
+  min-width: 0;
+  gap: 4px;
+}
+.agent .user .balloon {
+  padding: 7px 13px;
+  line-height: 1.5;
+  border-radius: 15px;
+}
+.agent .assistant .proseText {
+  font-size: 14.5px;
+  line-height: 1.58;
+  gap: 0.7em;
+}
+.agent .actions {
+  opacity: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 1px;
+}
+.agent .actions .ic {
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  color: var(--ghost);
+}
+.agent .actions .ic:hover {
+  color: var(--strong);
+}
+.agent .log,
+.fallbackNote {
+  color: var(--ghost);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.agent .log {
+  width: 100%;
+  margin: 0 0 2px;
+}
+.agent summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  list-style: none;
+  min-height: 22px;
+  width: fit-content;
+}
+.agent summary::-webkit-details-marker {
+  display: none;
+}
+.agent summary:hover {
+  color: var(--strong);
+}
+.agent details[open] > summary > svg {
+  transform: rotate(90deg);
+}
+.agent .log ol {
+  border-left: 1px solid var(--stroke);
+  padding: 1px 0 1px 12px;
+  margin: 4px 0 5px 6px;
+}
+.agent .log li + li {
+  margin-top: 3px;
+}
+.agent .modelNote {
+  min-width: 0;
+  max-width: 65%;
+  padding: 0 6px;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--ghost);
+  height: 25px;
+}
+.agent .modelNote svg {
+  height: 12px;
+  width: 12px;
+}
+.agent .modelNote[aria-expanded="true"] {
+  color: var(--strong);
+  background: var(--latent-hover);
+}
+
+/* Keep filenames and actions visible while scrolling a large patch. */
+.review {
+  width: min(48%, 545px);
+  min-width: 275px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--nav);
+  border-radius: 13px;
+  margin: 0 10px 10px 0;
+  scrollbar-width: thin;
+}
+.review .bar {
+  position: sticky;
+  top: 0;
+  background: var(--nav);
+  z-index: 1;
+  font-size: 13px;
+  padding: 6px 8px 6px 14px;
+  gap: 2px;
+}
+.patch {
+  border-top: 1px solid var(--stroke);
+}
+.patch summary {
+  width: 100%;
+  padding: 7px 13px;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.patch summary svg {
+  color: var(--ghost);
+  flex: none;
+}
+.patch summary:hover {
+  background: var(--latent-hover);
+}
+.gitStatus,
+.diff pre {
+  font:
+    11.5px/1.58 ui-monospace,
+    Menlo,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 2px 13px 9px;
+  tab-size: 2;
+}
+.gitStatus {
+  color: var(--ghost);
+  font: 13px/1.5 var(--font-sans);
+  padding-block: 8px;
+}
+.diff pre div {
+  padding-inline: 13px;
+  margin-inline: -13px;
+}
+.diff .hunk {
+  color: var(--ghost);
+  font-size: 11px;
+}
+.diff .plus {
+  background: #38ad691b;
+}
+.diff .minus {
+  background: #cb625b20;
+}
+.plus,
+.added {
+  color: #16734b;
+}
+.minus,
+.removed {
+  color: #b33536;
+}
+.dark :is(.plus, .added) {
+  color: #68d497;
+}
+.dark :is(.minus, .removed) {
+  color: #ff918c;
+}
+
+.agent .prefsContent {
+  margin-block: 8px 24px;
+}
+.agent .prefsContent h1 {
+  font-size: 24px;
+  margin: 0 0 4px;
+}
+.agent .prefsContent section {
+  padding: 14px 0;
+}
+.clientList {
+  padding: 6px 0;
+}
+.clientList .prefRow {
+  min-height: 30px;
+  font-size: 13px;
+}
+.clientList strong {
+  font-weight: 480;
+}
+.agent .localInfo {
+  margin-top: 2px;
+  padding: 10px 12px;
+  border-radius: 11px;
+}
+.agent .clientHint {
+  font-size: 12px;
+  margin-top: 8px;
+}
+.agent .prefFields {
+  margin: 12px 0 8px;
+}
+@container (max-width:650px) {
+  .review {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    min-width: 0;
+    margin: 0;
+    z-index: 2;
+  }
+}
+@container (max-width:425px) {
+  .agent .messages {
+    gap: 10px;
+  }
+  .agent .contentWidth {
+    width: calc(100% - 24px);
+  }
+  .agent .taskHeading {
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .taskIdeas .ideas button {
+    padding-inline: 6px;
+  }
+  .agent .composer .accessTrigger {
+    padding-inline: 6px;
+  }
+}
+@media (max-height: 480px) {
+  .agent .fresh .writebox {
+    padding-block: 8px;
+  }
+  .agent .ongoing .writebox {
+    padding-block: 4px 8px;
+  }
+}

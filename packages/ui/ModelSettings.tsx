@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from "react"
 import { Button, Input, Label, TextField } from "@heroui/react"
 import { Segment } from "@heroui-pro/react/segment"
 import { ArrowLeft, Check, Moon, PanelLeft, RefreshCw, Sun } from "lucide-react"
-import type { Services } from "../protocol"
+import { names, type Services } from "../protocol"
 import { api, appName, IconButton, shortModel } from "./shared"
 
 type Props = {
   back: () => void
-  previous: "Chat" | "Scenes"
+  previous: "Chat" | "Scenes" | "Agent"
   toggleSidebar: () => void
   theme: string
   setTheme: (theme: string) => void
@@ -135,7 +135,7 @@ export function ModelSettings({
           </section>
           <section aria-labelledby="local-title">
             <div className="prefRow">
-              <h2 id="local-title">Local model</h2>
+              <h2 id="local-title">{previous === "Agent" ? "Connections" : "Local model"}</h2>
               <Button
                 size="sm"
                 variant="ghost"
@@ -153,6 +153,19 @@ export function ModelSettings({
                 {busy === "refresh" ? "Refreshing" : refreshed ? "Refreshed" : "Refresh"}
               </Button>
             </div>
+            {previous === "Agent" && (
+              <div className="clientList">
+                {(["codex", "claude", "agy"] as const).map((engine) => (
+                  <div className="prefRow" key={engine}>
+                    <strong>{names[engine]}</strong>
+                    <span className="connection">
+                      <i className={services.agents[engine] ? "dot" : "dot off"} />
+                      {services.agents[engine] ? "CLI installed" : "Not installed"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="localInfo" role="status">
               <svg
                 width="24"
@@ -178,6 +191,11 @@ export function ModelSettings({
                 {local ? "Ready" : "Offline"}
               </span>
             </div>
+            {previous === "Agent" && (
+              <p className="sub clientHint">
+                Sign in with each coding client in Terminal. Flint and OpenRouter provide text replies only.
+              </p>
+            )}
           </section>
           <section aria-labelledby="cloud-title">
             <div className="prefRow">

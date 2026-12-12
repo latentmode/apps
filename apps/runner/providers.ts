@@ -66,6 +66,7 @@ export interface Run {
   approve: (title: string, detail: string) => Promise<boolean>
   signal: AbortSignal
   text: (delta: string) => void
+  fallback?: (requested: string, used: string) => void
   activity: (text: string) => void
 }
 function writingInstructions(op?: Writing) {
@@ -120,8 +121,17 @@ export async function run(request: Run, cast: Character[] = []) {
   const { engine, model: id } = thread.choice
   // An edit uses the current manuscript, never an older, rejected model draft.
   const writing = thread.messages.at(-1)?.writing
+  if (isCLI(engine)) {
+    // Preserve a denied or interrupted outcome instead of resurfacing the preceding request alone.
+    const turns = thread.messages.slice(0, -1).map((line): Line => {
+      if (line.permissionDenied) return { ...line, text: line.text + "\n[Permission denied for this turn.]" }
+      if (line.error || line.status === "stopped")
+        return { ...line, text: "[Turn interrupted. Check current project state before continuing.]" }
+      return line
+    })
+    return runCLI(request, turns)
+  }
   const turns = writing ? thread.messages.slice(-2, -1) : history(thread.messages)
-  if (isCLI(engine)) return runCLI(request, turns)
   const local = engine === "flint"
   const connection = local
     ? flint()

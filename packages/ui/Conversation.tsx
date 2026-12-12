@@ -20,6 +20,8 @@ import {
   FolderPlus,
   BookOpen,
   ChevronDown,
+  ChevronRight,
+  Info,
   FileText,
   X,
   Globe,
@@ -144,6 +146,7 @@ export function Bubble({
   apply?: () => void
   notify: (s: string) => void
 }) {
+  const [details, toggle] = useState(false)
   const busy = line.status === "running",
     [copied, set] = useState(false)
   if (line.role === "user")
@@ -161,19 +164,30 @@ export function Bubble({
         )}
       </ChatMessage.User>
     )
+  // Older replies recorded Codex model selection as an action.
+  let fallback = line.fallback
+  const actions = line.activity?.filter((message) => {
+    const old = message.match(/^Using the account default (\S+) because (\S+) is unavailable\.$/)
+    if (!old) return true
+    fallback ??= { used: old[1], requested: old[2] }
+    return false
+  })
   return (
     <ChatMessage.Assistant className="assistant">
-      {line.activity?.length ? (
-        <details className="log">
-          <summary>
-            {line.activity.length} {line.activity.length === 1 ? "action" : "actions"}
-          </summary>
-          {line.activity.map((s, i) => (
-            <div key={i}>{s}</div>
-          ))}
-        </details>
-      ) : null}
       <ChatMessage.Body className="responseBody">
+        {!!actions?.length && (
+          <details className="log">
+            <summary>
+              <ChevronRight size={13} aria-hidden />
+              {actions.length} {actions.length === 1 ? "action" : "actions"}
+            </summary>
+            <ol>
+              {actions.map((s, i) => (
+                <li key={i}>{s}</li>
+              ))}
+            </ol>
+          </details>
+        )}
         {busy && !line.text && !paused ? (
           <ChatLoader.Dots />
         ) : line.text ? (
@@ -217,7 +231,25 @@ export function Bubble({
                 Add to draft
               </Button>
             )}
+            {fallback && (
+              <Button
+                className="modelNote"
+                size="sm"
+                variant="ghost"
+                aria-expanded={details}
+                aria-label={"Model details, " + fallback.used}
+                onPress={() => toggle(!details)}
+              >
+                <Info size={12} aria-hidden />
+                <span className="ellipsis">{fallback.used}</span>
+              </Button>
+            )}
           </ChatMessageActions>
+        )}
+        {details && fallback && (
+          <p className="fallbackNote">
+            {fallback.requested} was unavailable. Codex used your account default, {fallback.used}.
+          </p>
         )}
       </ChatMessage.Body>
     </ChatMessage.Assistant>
@@ -381,48 +413,23 @@ export function Conversation(props: ConversationProps) {
     thread?.messages || (character?.greeting ? [{ role: "assistant", text: character.greeting }] : [])
   return (
     <section className={"conversation " + (empty ? "fresh" : "ongoing")} ref={root}>
-      {empty && agent && (
+      {empty && agent && !project && (
         <div className="welcome">
-          <PromptSuggestion className="starters">
-            <PromptSuggestion.Header className="welcomeTitle">
+          <div className="starters">
+            <div className="welcomeTitle">
               <LatentMark />
-              <PromptSuggestion.Title>
-                {project ? "What are we building?" : "Start with a project"}
-              </PromptSuggestion.Title>
-              {!project && (
-                <PromptSuggestion.Description>
-                  Open a folder or create a new project on this Mac.
-                </PromptSuggestion.Description>
-              )}
-            </PromptSuggestion.Header>
-            {!project ? (
-              <div className="projectButtons">
-                <Button variant="secondary" onPress={() => props.startProject(false)}>
-                  <FolderOpen /> Open folder
-                </Button>
-                <Button onPress={() => props.startProject(true)}>
-                  <FolderPlus /> New project
-                </Button>
-              </div>
-            ) : (
-              <PromptSuggestion.Items className="ideas">
-                {taskIdeas.map(({ icon: Icon, title, text }) => (
-                  <PromptSuggestion.Item
-                    key={title}
-                    aria-label={title}
-                    showEndIcon={false}
-                    onPress={() => {
-                      set(text)
-                      focus(true)
-                    }}
-                  >
-                    <Icon />
-                    {title}
-                  </PromptSuggestion.Item>
-                ))}
-              </PromptSuggestion.Items>
-            )}
-          </PromptSuggestion>
+              <h2>Start with a project</h2>
+              <p>Open a folder or create a Git repository on this Mac.</p>
+            </div>
+            <div className="projectButtons">
+              <Button variant="secondary" onPress={() => props.startProject(false)}>
+                <FolderOpen /> Open folder
+              </Button>
+              <Button onPress={() => props.startProject(true)}>
+                <FolderPlus /> New project
+              </Button>
+            </div>
+          </div>
         </div>
       )}
       {!empty && (
@@ -451,6 +458,12 @@ export function Conversation(props: ConversationProps) {
       {(!agent || project) && (
         <div className="contentWidth writebox">
           {newChat && <ChatGreeting />}
+          {empty && project && (
+            <div className="taskHeading">
+              <LatentMark />
+              <h2>What are we building?</h2>
+            </div>
+          )}
           {busy && thread?.approval && (
             <PermissionCard key={thread.approval.id} request={thread.approval} decide={props.decide} />
           )}
@@ -564,6 +577,26 @@ export function Conversation(props: ConversationProps) {
               </PromptInput.Toolbar>
             </PromptInput.Shell>
           </PromptInput>
+          {empty && project && (
+            <PromptSuggestion className="taskIdeas">
+              <PromptSuggestion.Items className="ideas">
+                {taskIdeas.map(({ icon: Icon, title, text }) => (
+                  <PromptSuggestion.Item
+                    key={title}
+                    aria-label={title}
+                    showEndIcon={false}
+                    onPress={() => {
+                      set(text)
+                      focus(true)
+                    }}
+                  >
+                    <Icon />
+                    {title}
+                  </PromptSuggestion.Item>
+                ))}
+              </PromptSuggestion.Items>
+            </PromptSuggestion>
+          )}
         </div>
       )}
     </section>
