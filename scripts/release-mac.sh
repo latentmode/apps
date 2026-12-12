@@ -2,6 +2,11 @@
 # Build independent Apple Silicon disk images with the same signing flow as Flint.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+repo="$PWD"
+case "${1:-}" in
+  ""|--no-install) ;;
+  *) echo "Usage: bun run release:mac [--no-install]" >&2; exit 2 ;;
+esac
 : "${LATENT_SIGN_IDENTITY:?Set the Developer ID Application identity}"
 : "${LATENT_NOTARY_PROFILE:?Set the notarytool keychain profile}"
 [[ "$LATENT_SIGN_IDENTITY" != "-" && "$(uname -m)" == arm64 ]] || exit 1
@@ -48,3 +53,8 @@ for image in "${images[@]}"; do
   spctl -a -t open --context context:primary-signature -vv "$image"
 done
 shasum -a 256 "${images[@]}" | tee SHA256SUMS
+
+if [[ "${1:-}" != "--no-install" ]]; then
+  cd "$repo"
+  bash scripts/install-mac.sh --update-existing "$stage"
+fi

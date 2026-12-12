@@ -327,6 +327,7 @@ try {
   await open("agent")
   await snap("agent")
   await btn("Open folder").click()
+  assert.equal(await btn("Browse for a folder").count(), 0)
   await p.getByLabel("Folder path").fill(tmp)
   await btn("Open project").last().click()
   await input.waitFor()
@@ -551,6 +552,75 @@ try {
   await p.setViewportSize({ width: 400, height: 730 })
   await snap("markdown-mobile")
   assert.ok(await reply.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+
+  // The native picker is absent from a regular browser.
+  await p.unroute("**/api/state")
+  await p.addInitScript(() => {
+    window.webkit = {
+      messageHandlers: {
+        latent: {
+          postMessage({ action }) {
+            if (action === "folder") window.latentFolder("~/Work/a-project-with-a-long-folder-name")
+          },
+        },
+      },
+    }
+  })
+  await p.setViewportSize({ width: 1080, height: 724 })
+  await open("agent")
+  await btn("Open project").click()
+  const browse = btn("Browse for a folder")
+  const path = p.getByLabel("Folder path")
+  const submit = p.getByRole("dialog").getByRole("button", { name: "Open project" })
+  await path.waitFor()
+  assert.ok(await submit.isDisabled())
+  assert.ok(await path.evaluate((el) => el === document.activeElement))
+  await snap("open-project")
+  await path.fill("relative")
+  await path.press("Enter")
+  await p
+    .getByRole("alert")
+    .filter({ hasText: /full path/ })
+    .waitFor()
+  await browse.click()
+  assert.match(await path.inputValue(), /^~\/Work\//)
+  assert.equal(await path.getAttribute("aria-invalid"), "false")
+  await checkPrimary(submit)
+  await snap("open-project-selected")
+  await p.setViewportSize({ width: 320, height: 560 })
+  assert.ok(await p.locator(".projectInput").evaluate(fits))
+  const fieldBox = await path.boundingBox()
+  const browseBox = await browse.boundingBox()
+  assert.ok(fieldBox.x + fieldBox.width < browseBox.x && Math.abs(fieldBox.y - browseBox.y) < 2)
+  await p.keyboard.press("Escape")
+  await p.setViewportSize({ width: 1080, height: 724 })
+  await btn("Create project").click()
+  await p.getByLabel("Project name").waitFor()
+  assert.equal(await browse.count(), 0)
+  await btn("Cancel").click()
+
+  // Simulate an installed CSS-only update. Drafts and open dialogs must survive focus.
+  await p.route("**/agent", async (route) => {
+    if (route.request().isNavigationRequest()) return route.continue()
+    const response = await route.fetch()
+    const body = (await response.text()).replace(/\.css"/, '-next.css"')
+    await route.fulfill({ response, body })
+  })
+  const activate = () => p.evaluate(() => window.dispatchEvent(new Event("focus")))
+  await input.fill("Still drafting")
+  await activate()
+  await p.getByText("Update ready · ⌘R").waitFor()
+  assert.equal(await input.inputValue(), "Still drafting")
+  await input.fill("")
+  await btn("Open project").click()
+  await path.fill("~/Work/draft")
+  await Promise.all([p.waitForResponse((res) => res.url().endsWith("/agent")), activate()])
+  await snap("project-update-pending")
+  assert.equal(await path.inputValue(), "~/Work/draft")
+  await btn("Cancel").click()
+  await p.getByRole("dialog").waitFor({ state: "hidden" })
+  await Promise.all([p.waitForEvent("framenavigated"), activate()])
+  await p.getByText("Local runner").first().waitFor({ state: "attached" })
   assert.deepEqual(errors, [])
   console.log("UI smoke passed")
 } finally {

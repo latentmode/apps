@@ -43,6 +43,80 @@
   flex-wrap: wrap;
 }
 
+/* The picker and the path share one focus surface in the Mac app. */
+.pop .projectForm .modal__body {
+  gap: 10px;
+  color: var(--strong);
+}
+.pop .projectForm .modal__footer {
+  margin-top: 0;
+  padding-top: 18px;
+}
+.projectForm .sub {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.projectForm .error {
+  padding: 0;
+}
+.projectInput {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 5px 5px 12px;
+  border-radius: 13px;
+  background: var(--field-color);
+  outline: 1px solid var(--stroke);
+}
+.projectInput:has(input:focus) {
+  outline-color: color-mix(in srgb, var(--strong) 55%, transparent);
+}
+.projectInput:has(input[aria-invalid="true"]) {
+  outline-color: var(--danger);
+}
+.projectInput input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  font-size: 14px;
+  font-weight: 410;
+  background: transparent;
+  outline: none;
+}
+.projectInput input::placeholder {
+  color: var(--ghost);
+}
+.projectInput .button {
+  --button-bg: color-mix(in srgb, white 9%, var(--field-color));
+  --button-bg-hover: color-mix(in srgb, white 15%, var(--field-color));
+  flex-shrink: 0;
+  gap: 6px;
+  height: 32px;
+  border-radius: 9px;
+  font-size: 13px;
+  padding: 0 10px;
+  box-shadow:
+    inset 0 0 0 1px var(--stroke),
+    0 1px 2px #0001;
+}
+:root:not(.dark) .projectInput .button {
+  --button-bg: var(--overlay);
+  --button-bg-hover: var(--soft);
+}
+.projectInput .button svg {
+  width: 15px;
+  height: 15px;
+}
+@media (max-width: 400px) {
+  .projectInput .button {
+    min-width: 32px;
+    padding: 0;
+  }
+  .projectInput .button span {
+    display: none;
+  }
+}
+
 /* A reply stays in one column regardless of the length of the tool output. */
 .agent .messages {
   gap: 12px;

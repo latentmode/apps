@@ -392,7 +392,11 @@ export function Conversation(props: ConversationProps) {
     focus(true)
   }
   return (
-    <section className={"conversation " + (empty ? "fresh" : "ongoing")} ref={root}>
+    <section
+      className={"conversation " + (empty ? "fresh" : "ongoing")}
+      data-has-draft={!!(brief || attachment || sending) || undefined}
+      ref={root}
+    >
       {empty && agent && !project && (
         <div className="welcome">
           <div className="starters">

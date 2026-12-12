@@ -80,14 +80,8 @@ PLIST
   plutil -lint "$root/Info.plist"
   codesign "${sign[@]}" "$bundle"
   codesign --verify --deep --strict "$bundle"
-  if [[ "${1:-}" == "--install" ]]; then
-    if [[ -e "$dest" ]]; then
-      backup="$(mktemp -d build/previous.XXXXXX)"
-      swift scripts/exchange.swift "$bundle" "$dest"
-      mv "$bundle" "$backup/$surface.old"
-    else
-      mv "$bundle" "$dest"
-    fi
-    echo "Installed $dest"
-  fi
 done
+
+if [[ "${1:-}" == "--install" ]]; then
+  bash scripts/install-mac.sh --install
+fi

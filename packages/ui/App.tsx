@@ -1,5 +1,5 @@
 import type { Writing } from "../protocol/manuscript"
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useEffectEvent, useRef } from "react"
 import { Button, Modal } from "@heroui/react"
 import {
   SquarePen,
@@ -43,6 +43,48 @@ import { Conversation, type ConversationProps } from "./Conversation"
 const byDate = (a: Item, b: Item) => b.updated - a.updated
 const empty: Services = { flint: [], agents: {}, router: false }
 const subject = { chat: "chat", scenes: "story", agent: "task" }[surface]
+
+// An app bundle can be exchanged while its WebKit window is still open.
+// Check the runner's actual entry points, including CSS-only rebuilds.
+function useDesktopUpdate(idle: boolean) {
+  const [pending, setPending] = useState(false)
+  const apply = useEffectEvent((changed: boolean) => {
+    if (changed && idle && !document.querySelector('[data-has-draft], [role="dialog"], [role="menu"]')) {
+      location.reload()
+    } else {
+      setPending(changed)
+    }
+  })
+  useEffect(() => {
+    if (!native) return
+    const assets = (doc: Document) => [
+      doc.querySelector('script[type="module"][src]')?.getAttribute("src"),
+      doc.querySelector('link[rel="stylesheet"]')?.getAttribute("href"),
+    ]
+    const current = assets(document)
+    let request: AbortController | undefined
+    async function check() {
+      request?.abort()
+      request = new AbortController()
+      const { signal } = request
+      try {
+        const res = await fetch(location.pathname, { cache: "no-store", redirect: "error", signal })
+        if (!res.ok) return
+        const next = assets(new DOMParser().parseFromString(await res.text(), "text/html"))
+        if (!signal.aborted && next.every(Boolean)) apply(next.some((url, i) => url !== current[i]))
+      } catch {
+        // The runner may be restarting. Try again on the next activation.
+      }
+    }
+    window.addEventListener("focus", check)
+    return () => {
+      request?.abort()
+      window.removeEventListener("focus", check)
+    }
+  }, [])
+  return pending
+}
+
 export default function App({ scenes }: { scenes?: typeof import("../../apps/scenes") }) {
   const [items, replace] = useState<Item[]>([])
   const [services, configure] = useState<Services>(empty)
@@ -147,6 +189,18 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
     .map((t) => t.id)
     .sort()
     .join(",")
+  const updateReady = useDesktopUpdate(
+    loaded &&
+      !problem &&
+      !active &&
+      !dialog &&
+      !settingsPage &&
+      !custom &&
+      !thread &&
+      !story &&
+      !character &&
+      !review,
+  )
   useEffect(() => {
     if (!active) return
     let mounted = true
@@ -523,7 +577,15 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
             </span>
             <span>
               <b>This Mac</b>
-              <small>{problem ? "Disconnected" : loaded ? "Local runner" : "Connecting…"}</small>
+              <small>
+                {problem
+                  ? "Disconnected"
+                  : updateReady
+                    ? "Update ready · ⌘R"
+                    : loaded
+                      ? "Local runner"
+                      : "Connecting…"}
+              </small>
             </span>
           </button>
           {agent && (

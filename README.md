@@ -91,6 +91,8 @@ bun run mac --install
 
 Skip the login step if HeroUI Pro is already authenticated. The install command builds all three apps in `/Applications` and keeps previous bundles under `build/previous.*`. To build locally without installing, use `bun run mac`. Local development builds use ad hoc signatures by default.
 
+When you return to a Mac app after an update, an idle home screen reloads changed UI files from the local runner. If you have a draft, an open document or a task in progress, the sidebar shows **Update ready**. Finish your work and press **⌘R** to refresh the interface. Relaunch the app for changes to the native Mac host.
+
 Launch any app from **Applications**. The first app starts the runner and the others connect to it. The runner can stay active after windows close. After an update, finish active work and restart the runner to load backend changes. Relaunch the apps to load their new desktop code.
 
 ## Connect a model
@@ -139,6 +141,8 @@ The runner listens only on `127.0.0.1:3300`. The apps share a local credential a
 The [Swift host](native) uses AppKit and WebKit. The [shared React UI](packages/ui) uses HeroUI Pro. The [Bun runner](apps/runner) handles SQLite, streaming, and provider access using the [shared protocol](packages/protocol).
 
 For a release, set the version in `package.json`, `LATENT_SIGN_IDENTITY` to a Developer ID Application signing identity, and `LATENT_NOTARY_PROFILE` to a saved `notarytool` keychain profile. Run `bun run release:mac` on Apple Silicon with Xcode and Python 3 installed. The [packager](scripts/package-mac.sh) compiles a [Bun](native/Bun-License.md) executable into each app. The [release script](scripts/release-mac.sh) tests the bundled runners on temporary loopback ports, signs and notarizes one DMG per app, staples the tickets, and writes `SHA256SUMS` under `build/release/<version>/`.
+
+After all three images pass verification, the release script updates matching apps already installed in `/Applications` on the build Mac. It keeps the previous copies in `build/previous.*`. Use `bun run release:mac --no-install` to leave installed apps untouched.
 
 ```sh
 bun run build

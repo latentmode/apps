@@ -1,7 +1,7 @@
-import { useState, useEffect, memo } from "react"
+import { useState, useEffect, useId, memo } from "react"
 import { Button, Dropdown, Modal } from "@heroui/react"
 import { Check, ChevronDown, ChevronRight, Folder, FolderOpen, FolderPlus, RefreshCw, X } from "lucide-react"
-import { api, Field, Dialog, IconButton, native } from "../../packages/ui/shared"
+import { api, Dialog, IconButton, native } from "../../packages/ui/shared"
 import type { Project } from "../../packages/protocol"
 
 export function TaskHeading({
@@ -60,21 +60,28 @@ export function ProjectDialog({
   create: boolean
   done: (p: Project) => void
 }) {
+  const id = useId()
   const [input, set] = useState(""),
     [error, fail] = useState(""),
     [busy, lock] = useState(false)
+  function change(value: string) {
+    set(value)
+    fail("")
+  }
   useEffect(() => {
-    window.latentFolder = set
+    if (create || !native) return
+    window.latentFolder = change
     return () => {
       delete window.latentFolder
     }
-  }, [])
+  }, [create])
   return (
     <Dialog title={create ? "New project" : "Open project"} close={close}>
       <form
-        className="formBody"
+        className="formBody projectForm"
         onSubmit={async (e) => {
           e.preventDefault()
+          if (busy || !input.trim()) return
           lock(true)
           try {
             done(await api<Project>("project", { input, create }))
@@ -86,34 +93,55 @@ export function ProjectDialog({
         }}
       >
         <Modal.Body>
-          <Field
-            title={create ? "Project name" : "Folder path"}
-            auto
-            required
-            value={input}
-            set={set}
-            hint={create ? "My next project" : "~/Work/my-project"}
-          />
-          {!create && native && (
-            <Button
-              variant="secondary"
-              type="button"
-              onPress={() => native?.postMessage({ action: "folder" })}
-            >
-              <FolderOpen />
-              Choose folder…
-            </Button>
-          )}
-          <p className="sub">
-            {create
-              ? "A new Git repository will be created under ~/Work/Latent Projects."
-              : "Only open projects you trust. Coding agents can access project files and follow local instructions."}
-          </p>
+          <div className="fieldLabel">
+            <label htmlFor={id}>{create ? "Project name" : "Folder path"}</label>
+            <div className="projectInput">
+              <input
+                id={id}
+                autoFocus
+                required
+                autoComplete="off"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                readOnly={busy}
+                aria-invalid={!!error}
+                aria-describedby={error ? id + "-error " + id + "-hint" : id + "-hint"}
+                value={input}
+                onChange={(e) => change(e.currentTarget.value)}
+                placeholder={create ? "My next project" : "~/Work/my-project"}
+              />
+              {!create && native && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  type="button"
+                  aria-label="Browse for a folder"
+                  isDisabled={busy}
+                  onPress={() => native?.postMessage({ action: "folder" })}
+                >
+                  <FolderOpen aria-hidden />
+                  <span>Browse…</span>
+                </Button>
+              )}
+            </div>
+          </div>
           {error && (
-            <p role="alert" className="error">
+            <p id={id + "-error"} role="alert" className="error">
               {error}
             </p>
           )}
+          <p className="sub" id={id + "-hint"}>
+            {create ? (
+              "Creates a Git repository in ~/Work/Latent Projects."
+            ) : (
+              <>
+                Only open projects you trust.
+                <br />
+                Agents can edit files and run commands.
+              </>
+            )}
+          </p>
         </Modal.Body>
         <Modal.Footer>
           <Button type="button" variant="ghost" onPress={close}>

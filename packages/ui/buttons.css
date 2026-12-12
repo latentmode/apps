@@ -39,6 +39,12 @@
 }
 
 @media (forced-colors: none) {
+  .modal__footer .button--primary:is(:disabled, [aria-disabled="true"], [data-disabled="true"]) {
+    --button-bg: var(--soft);
+    --button-fg: var(--ghost);
+    opacity: 1;
+  }
+
   .button--primary:not(:disabled, [aria-disabled="true"], [data-disabled="true"], [data-pending="true"]) {
     background-image: var(--primary-face);
     box-shadow: var(--primary-rim), var(--primary-lift);
