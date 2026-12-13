@@ -234,10 +234,10 @@ export class Runner {
         if (!signal.aborted) {
           const line = thread.messages.at(-1)!
           line.permissionDenied = !allow
-          line.activity = [
-            ...(line.activity || []),
-            allow ? "Permission granted" : "Permission denied",
-          ].slice(-25)
+          const steps = [...(line.activity || []), allow ? "Permission granted" : "Permission denied"]
+          const offsets = [...(line.activityOffsets || (line.activity || []).map(() => 0)), line.text.length]
+          line.activity = steps.slice(-64)
+          line.activityOffsets = offsets.slice(-64)
         }
         this.db.put(thread)
         resolve(allow)
@@ -522,6 +522,7 @@ export class Runner {
         },
         activity: (msg, detail) => {
           const steps = (line.activity ??= [])
+          const offsets = (line.activityOffsets ??= [])
           if (detail) {
             const id = uid()
             this.previews.set(id, {
@@ -529,10 +530,15 @@ export class Runner {
               detail: { ...detail, body: detail.body.slice(0, 100000) },
             })
             if (this.previews.size > 96) this.previews.delete(this.previews.keys().next().value!)
-            if (detail.kind === "command" && steps.at(-1) === "Running command") steps.pop()
+            if (detail.kind === "command" && steps.at(-1) === "Running command") {
+              steps.pop()
+              offsets.pop()
+            }
             steps.push({ id, label: msg, kind: detail.kind, processId: detail.processId })
           } else steps.push(msg)
+          offsets.push(line.text.length)
           line.activity = steps.slice(-64)
+          line.activityOffsets = offsets.slice(-64)
           checkpoint()
         },
       },

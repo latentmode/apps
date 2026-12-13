@@ -115,6 +115,7 @@ export type Line = {
   thinking?: string
   badge?: string
   activity?: (string | ToolStep)[]
+  activityOffsets?: number[]
   working?: string[]
   permissionDenied?: boolean
   status?: "running" | "stopped" | "error" | "done"

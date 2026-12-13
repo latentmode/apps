@@ -359,6 +359,7 @@ test("Agent polling streams only new text and recovers when another turn starts"
   const final = mergeReply(mid, more)
   expect(final.messages[0]).toBe(view.messages[0])
   expect(final.messages.at(-1)?.fallback?.used).toBe("available")
+  expect(final.messages.at(-1)?.activityOffsets).toEqual(["Hello 👋".length])
   expect(runner.poll({ id: view.id })?.kind).toBe("thread")
   expect(runner.poll({ ...cursor(mid), offset: 1000 })?.kind).toBe("thread")
   done()

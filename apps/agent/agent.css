@@ -206,7 +206,22 @@
 }
 .agent .log {
   width: 100%;
-  margin: 0 0 2px;
+  margin: 4px 0;
+}
+.actionSummary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.actionCount {
+  color: var(--ghost);
+  font-weight: 400;
+}
+.agentProgress {
+  width: 100%;
+  max-width: 100%;
+  margin: 6px 0;
 }
 .agent summary {
   display: flex;
@@ -225,24 +240,15 @@
 .agent details[open] > summary > svg {
   transform: rotate(90deg);
 }
-.agent .log ol {
-  border-left: 1px solid var(--stroke);
-  padding: 1px 0 1px 12px;
-  margin: 4px 0 5px 6px;
+.agent .toolDetail {
+  width: 100%;
 }
-.agent .log li + li {
-  margin-top: 3px;
+.agent .toolDetail summary {
+  color: inherit;
+  cursor: pointer;
 }
-.thinking pre {
-  border-left: 1px solid var(--stroke);
-  padding: 2px 0 2px 12px;
-  margin: 4px 0 6px 6px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: inherit;
-  color: var(--ghost);
-  max-height: min(32vh, 260px);
-  overflow: auto;
+.agent .toolDetail summary:hover {
+  color: var(--strong);
 }
 .subagents {
   font-size: 12px;

@@ -486,7 +486,43 @@ export function projectTools(
           image: { mimeType: shot.mimeType, data: shot.data },
         }
       }
-      activity("Browser · " + action, { kind: "web", body: result })
+      const short = (v: unknown, max = 48) => {
+        if (typeof v !== "string") return ""
+        const s = v.replace(/\s+/g, " ").trim()
+        return s.length > max ? s.slice(0, max - 1) + "…" : s
+      }
+      const shortUrl = (v: unknown) => {
+        if (typeof v !== "string") return ""
+        try {
+          const u = new URL(v)
+          const p = u.pathname && u.pathname !== "/" ? u.pathname : ""
+          return short(u.host + p, 48)
+        } catch {
+          return short(v, 48)
+        }
+      }
+      const targetHint =
+        action === "navigate" || action === "tabs.open"
+          ? shortUrl(call.arguments.url)
+          : action === "snapshot"
+            ? short([call.arguments.format || "text", call.arguments.selector].filter(Boolean).join(" "), 44)
+            : action === "press"
+              ? short(call.arguments.value, 24)
+              : action === "network"
+                ? short(call.arguments.value, 28)
+                : action === "evaluate"
+                  ? short(call.arguments.tabID ? "tab " + call.arguments.tabID : "", 24)
+                  : short(call.arguments.selector || call.arguments.value, 44)
+      const label = "Browser · " + action + (targetHint ? " · " + targetHint : "")
+      const inputNote = [
+        call.arguments.url && "URL: " + call.arguments.url,
+        call.arguments.selector && "Selector: " + call.arguments.selector,
+        call.arguments.value && action !== "fill" && "Value: " + call.arguments.value,
+        call.arguments.script && "Script:\n" + call.arguments.script,
+      ]
+        .filter(Boolean)
+        .join("\n")
+      activity(label, { kind: "web", body: inputNote ? inputNote + "\n\n" + result : result })
       return {
         text:
           source +

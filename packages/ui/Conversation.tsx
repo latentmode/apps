@@ -21,7 +21,6 @@ import {
   ChevronDown,
   ChevronRight,
   Info,
-  FileText,
   X,
   Globe,
   TerminalSquare,
@@ -50,11 +49,25 @@ import {
   names,
   isCLI,
 } from "../protocol"
-import { AccessMenu, PermissionCard, StepDetails } from "../../apps/agent/Access"
+import {
+  AccessMenu,
+  ActionTrace,
+  LiveAgentProgress,
+  PermissionCard,
+  ThinkingTrace,
+} from "../../apps/agent/Access"
 import { ContextButton, ContextDialog } from "../../apps/agent/Context"
 import { Processes } from "../../apps/agent/Processes"
 import { readDocument } from "./Documents"
-import { Picture, SentImage, prepareImage, loadImage, pastedFiles } from "./Images"
+import {
+  ChatAttachmentGroup,
+  FileAttachment,
+  Picture,
+  SentImage,
+  prepareImage,
+  loadImage,
+  pastedFiles,
+} from "./Images"
 import { api, preference, agent, IconButton, shortModel } from "./shared"
 import { PromptSuggestion } from "@heroui-pro/react/prompt-suggestion"
 import { chatIdeas } from "../../apps/chat/ideas"
@@ -161,6 +174,43 @@ export function Models({
   )
 }
 
+type ReplySegment =
+  | { kind: "text"; text: string }
+  | { kind: "actions"; items: (string | import("../protocol").ToolStep)[]; atEnd: boolean }
+
+function segmentReply(
+  text: string,
+  actions: { item: string | import("../protocol").ToolStep; offset: number }[],
+): ReplySegment[] {
+  if (!actions.length) return text ? [{ kind: "text", text }] : []
+  const segments: ReplySegment[] = []
+  let cursor = 0
+  let i = 0
+  while (i < actions.length) {
+    const rawOffset = Math.max(cursor, Math.min(actions[i].offset, text.length))
+    if (rawOffset > cursor) {
+      const chunk = text.slice(cursor, rawOffset).trim()
+      if (chunk) segments.push({ kind: "text", text: chunk })
+      cursor = rawOffset
+    }
+    const group: (string | import("../protocol").ToolStep)[] = []
+    while (i < actions.length) {
+      const nextOffset = Math.max(cursor, Math.min(actions[i].offset, text.length))
+      // Merge consecutive actions whose intervening slice is empty/whitespace.
+      if (nextOffset > cursor && text.slice(cursor, nextOffset).trim()) break
+      cursor = Math.max(cursor, nextOffset)
+      group.push(actions[i].item)
+      i++
+    }
+    segments.push({ kind: "actions", items: group, atEnd: cursor >= text.length && i === actions.length })
+  }
+  if (cursor < text.length) {
+    const tail = text.slice(cursor).trim()
+    if (tail) segments.push({ kind: "text", text: tail })
+  }
+  return segments
+}
+
 export function Bubble({
   line,
   paused,
@@ -182,16 +232,15 @@ export function Bubble({
   if (line.role === "user")
     return (
       <ChatMessage.User className="user">
+        {!!line.files?.length && (
+          <ChatAttachmentGroup aria-label="Attached files" className="userAttachments" role="group">
+            {line.files.map((file, i) => (
+              <FileAttachment key={file.name + i} file={file} surface="message" />
+            ))}
+            {line.files.length > 1 && <ChatAttachmentGroup.Toggle />}
+          </ChatAttachmentGroup>
+        )}
         <ChatMessage.Bubble className="balloon">
-          {line.files?.map((file, i) => (
-            <details className="sentFile" key={i}>
-              <summary>
-                <FileText size={14} />
-                {file.name}
-              </summary>
-              <pre>{file.text}</pre>
-            </details>
-          ))}
           {!!line.images?.length && (
             <div className="pictures">
               {line.images.map((id, index) => (
@@ -212,56 +261,60 @@ export function Bubble({
     )
   // Older replies recorded Codex model selection as an action.
   let fallback = line.fallback
-  const actions = line.activity?.filter((message) => {
-    if (typeof message !== "string") return true
-    const old = message.match(/^Using the account default (\S+) because (\S+) is unavailable\.$/)
-    if (!old) return true
-    fallback ??= { used: old[1], requested: old[2] }
-    return false
-  })
+  const pairedActions: { item: string | import("../protocol").ToolStep; offset: number }[] = []
+  const rawActivity = line.activity ?? []
+  const rawOffsets = line.activityOffsets
+  for (let i = 0; i < rawActivity.length; i++) {
+    const message = rawActivity[i]
+    if (typeof message === "string") {
+      const old = message.match(/^Using the account default (\S+) because (\S+) is unavailable\.$/)
+      if (old) {
+        fallback ??= { used: old[1], requested: old[2] }
+        continue
+      }
+    }
+    pairedActions.push({ item: message, offset: rawOffsets ? (rawOffsets[i] ?? line.text.length) : 0 })
+  }
+  const segments = segmentReply(line.text, pairedActions)
+  const hasWorkers = busy && !!line.working?.length
+  const tailActions =
+    busy && segments.at(-1)?.kind === "actions"
+      ? (segments.at(-1) as Extract<ReplySegment, { kind: "actions" }>).items
+      : undefined
+  const renderedSegments = busy && tailActions && !hasWorkers ? segments.slice(0, -1) : segments
   return (
     <ChatMessage.Assistant className="assistant">
       <ChatMessage.Body className="responseBody">
         {!!line.thinking && (
-          <details className="log thinking">
-            <summary>
-              <ChevronRight size={13} aria-hidden />
-              {busy && !line.text ? "Thinking…" : "Thought"}
-            </summary>
-            <pre>{line.thinking}</pre>
-          </details>
+          <ThinkingTrace
+            text={line.thinking}
+            streaming={busy && !line.text && !pairedActions.length}
+            lineStatus={line.status}
+          />
         )}
-        {!!actions?.length && (
-          <details className="log">
-            <summary>
-              <ChevronRight size={13} aria-hidden />
-              {actions.length} {actions.length === 1 ? "action" : "actions"}
-            </summary>
-            <ol>
-              {actions.map((s, i) => (
-                <li key={typeof s === "string" ? i : s.id}>
-                  {typeof s === "string" ? s : <StepDetails step={s} />}
-                </li>
-              ))}
-            </ol>
-          </details>
+        {renderedSegments.map((seg, i) =>
+          seg.kind === "actions" ? (
+            <ActionTrace
+              key={"a-" + i}
+              items={seg.items}
+              active={busy && seg.atEnd && !hasWorkers}
+              lineStatus={line.status}
+            />
+          ) : (
+            <Suspense key={"t-" + i} fallback={<ChatLoader.Dots />}>
+              <Markdown text={seg.text} streaming={busy && i === renderedSegments.length - 1} />
+            </Suspense>
+          ),
         )}
-        {busy && !!line.working?.length && (
-          <div className="subagents" role="status" aria-label="Active subagents">
-            {line.working.map((task) => (
-              <div key={task}>
-                <GitBranch size={13} aria-hidden />
-                {task}
-              </div>
-            ))}
-          </div>
+        {busy && (hasWorkers || !!tailActions?.length) && (
+          <LiveAgentProgress
+            items={tailActions ?? pairedActions.map((a) => a.item)}
+            working={line.working}
+            paused={paused}
+          />
         )}
-        {busy && !line.text && !paused && !line.working?.length ? (
+        {busy && !line.text && !paused && !hasWorkers && !tailActions?.length && !line.thinking ? (
           <ChatLoader.Dots />
-        ) : line.text ? (
-          <Suspense fallback={<ChatLoader.Dots />}>
-            <Markdown text={line.text} streaming={busy} />
-          </Suspense>
         ) : null}
         {!busy && !line.text && !line.error && line.permissionDenied && (
           <p className="sub">Permission denied.</p>
@@ -756,31 +809,30 @@ export function Conversation(props: ConversationProps) {
               >
                 {(hasAttachments || preparing) && (
                   <PromptInput.Attachments className="fileList">
-                    {images.map((src, index) => (
-                      <Picture
-                        key={index}
-                        src={src}
-                        index={index}
-                        remove={() => setImages((old) => old.filter((_, i) => i !== index))}
-                      />
-                    ))}
+                    <ChatAttachmentGroup aria-label="Attachments" role="group">
+                      {images.map((src, index) => (
+                        <Picture
+                          key={index}
+                          src={src}
+                          index={index}
+                          surface="composer"
+                          remove={() => setImages((old) => old.filter((_, i) => i !== index))}
+                        />
+                      ))}
+                      {files.map((attachment, i) => (
+                        <FileAttachment
+                          key={attachment.name + i}
+                          file={attachment}
+                          surface="composer"
+                          remove={() => setFiles((old) => old.filter((_, idx) => idx !== i))}
+                        />
+                      ))}
+                    </ChatAttachmentGroup>
                     {preparing && (
                       <span className="sub" role="status">
                         Preparing attachments…
                       </span>
                     )}
-                    {files.map((attachment, i) => (
-                      <div key={i} className="filePill">
-                        <FileText size={15} />
-                        <span className="ellipsis">{attachment.name}</span>
-                        <IconButton
-                          label={files.length === 1 ? "Remove file" : "Remove " + attachment.name}
-                          onPress={() => setFiles((old) => old.filter((_, idx) => idx !== i))}
-                        >
-                          <X />
-                        </IconButton>
-                      </div>
-                    ))}
                   </PromptInput.Attachments>
                 )}
                 <PromptInput.TextArea

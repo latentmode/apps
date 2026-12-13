@@ -1,12 +1,21 @@
 import { useState } from "react"
 import { Button, Description, Dropdown, Label } from "@heroui/react"
+import {
+  AgentProgress,
+  type AgentProgressStatus,
+  type AgentProgressTaskStatus,
+} from "@heroui-pro/react/agent-progress"
 import { ApprovalCard } from "@heroui-pro/react/approval-card"
+import { ChainOfThought, type ChainOfThoughtStepStatus } from "@heroui-pro/react/chain-of-thought"
 import { ChatSource } from "@heroui-pro/react/chat-source"
+import { Reasoning, type ReasoningStatus } from "@heroui-pro/react/reasoning"
+import { TextShimmer } from "@heroui-pro/react/text-shimmer"
 import { Check, ChevronDown, ChevronRight, ShieldCheck, ShieldQuestion, ShieldOff } from "lucide-react"
 import {
   accessModes,
   type Access,
   type Approval,
+  type Line,
   type ToolDetail,
   type ToolStep,
 } from "../../packages/protocol"
@@ -91,6 +100,21 @@ export function AccessMenu({
   )
 }
 
+function stepError(label: string) {
+  return (
+    label.startsWith("Tool stopped") ||
+    label === "Permission denied" ||
+    /\bExit [1-9]\d*\b/.test(label) ||
+    /\bexited [1-9]\d*\b/i.test(label) ||
+    /\bTimed out\b/.test(label) ||
+    /· Failed$/.test(label)
+  )
+}
+
+function stepLabel(item: string | ToolStep) {
+  return typeof item === "string" ? item : item.label
+}
+
 function DetailText({ body, patch }: { body: string; patch: boolean }) {
   return (
     <pre tabIndex={0}>
@@ -128,7 +152,7 @@ export function StepDetails({ step }: { step: ToolStep }) {
     >
       <summary>
         <ChevronRight size={12} />
-        {step.label}
+        <span>{step.label}</span>
       </summary>
       {sources?.length ? (
         <div className="flex flex-wrap gap-1.5 py-1.5">
@@ -151,6 +175,195 @@ export function StepDetails({ step }: { step: ToolStep }) {
       ) : null}
       {body !== undefined ? <DetailText body={body} patch={step.kind === "patch"} /> : <span>Loading…</span>}
     </details>
+  )
+}
+
+export function ActionTrace({
+  items,
+  active,
+  lineStatus,
+}: {
+  items: (string | ToolStep)[]
+  active: boolean
+  lineStatus?: Line["status"]
+}) {
+  if (!items.length) return null
+  const status: ReasoningStatus = active
+    ? "streaming"
+    : lineStatus === "error"
+      ? "error"
+      : lineStatus === "stopped"
+        ? "stopped"
+        : "complete"
+  const count = items.length
+  const latest = stepLabel(items[count - 1])
+  return (
+    <Reasoning className="log actionTrace" status={status} autoExpand={false} collapseDelay={Infinity}>
+      <Reasoning.Trigger>
+        {active ? <Reasoning.Loader /> : null}
+        <Reasoning.Label>
+          {active ? (
+            <span className="actionSummary">
+              <TextShimmer>{latest}</TextShimmer>
+              {count > 1 ? <span className="actionCount">· {count} actions</span> : null}
+            </span>
+          ) : (
+            `${count} ${count === 1 ? "action" : "actions"}`
+          )}
+        </Reasoning.Label>
+        <Reasoning.Indicator />
+      </Reasoning.Trigger>
+      <Reasoning.Content>
+        <ChainOfThought status={status}>
+          {items.map((item, i) => {
+            const label = stepLabel(item)
+            const isLast = i === count - 1
+            const stepStatus: ChainOfThoughtStepStatus =
+              active && isLast ? "active" : stepError(label) ? "error" : "complete"
+            return (
+              <ChainOfThought.Step
+                key={typeof item === "string" ? `${i}:${item}` : item.id}
+                status={stepStatus}
+              >
+                {typeof item === "string" ? (
+                  <ChainOfThought.StepTitle>{item}</ChainOfThought.StepTitle>
+                ) : (
+                  <ChainOfThought.StepTitle>
+                    <StepDetails step={item} />
+                  </ChainOfThought.StepTitle>
+                )}
+              </ChainOfThought.Step>
+            )
+          })}
+        </ChainOfThought>
+      </Reasoning.Content>
+    </Reasoning>
+  )
+}
+
+export function ThinkingTrace({
+  text,
+  streaming,
+  lineStatus,
+}: {
+  text: string
+  streaming: boolean
+  lineStatus?: Line["status"]
+}) {
+  const status: ReasoningStatus = streaming
+    ? "streaming"
+    : lineStatus === "error"
+      ? "error"
+      : lineStatus === "stopped"
+        ? "stopped"
+        : "complete"
+  return (
+    <Reasoning className="log thinking" status={status} autoExpand={false} collapseDelay={Infinity}>
+      <Reasoning.Trigger>
+        {streaming ? <Reasoning.Loader /> : null}
+        <Reasoning.Label>{streaming ? <TextShimmer>Thinking</TextShimmer> : "Thought"}</Reasoning.Label>
+        <Reasoning.Indicator />
+      </Reasoning.Trigger>
+      <Reasoning.Content>
+        <Reasoning.Text>{text}</Reasoning.Text>
+      </Reasoning.Content>
+    </Reasoning>
+  )
+}
+
+export function LiveAgentProgress({
+  items,
+  working,
+  paused,
+}: {
+  items: (string | ToolStep)[]
+  working?: string[]
+  paused?: boolean
+}) {
+  const hasWorkers = !!working?.length
+  const hasSteps = items.length > 0
+  if (!hasWorkers && !hasSteps) return null
+  const status: AgentProgressStatus = paused ? "awaiting-input" : "running"
+  const latest = hasWorkers ? working![working!.length - 1] : stepLabel(items[items.length - 1])
+  const title = hasWorkers
+    ? working!.length === 1
+      ? "Subagent running"
+      : `${working!.length} subagents running`
+    : "Working"
+  return (
+    <AgentProgress
+      className="agentProgress"
+      size="sm"
+      status={status}
+      defaultExpanded={hasWorkers}
+      collapseOnComplete
+    >
+      {({ isExpanded }) => (
+        <>
+          <AgentProgress.Header>
+            <AgentProgress.Title>{title}</AgentProgress.Title>
+            {isExpanded ? null : <AgentProgress.StatusMark />}
+            <AgentProgress.Summary
+              statusLabel={
+                paused ? "Needs approval" : !isExpanded ? <TextShimmer>{latest}</TextShimmer> : undefined
+              }
+            >
+              {isExpanded
+                ? hasWorkers
+                  ? `${working!.length} active`
+                  : `${items.length} ${items.length === 1 ? "action" : "actions"}`
+                : hasSteps && !hasWorkers
+                  ? `${items.length} ${items.length === 1 ? "action" : "actions"}`
+                  : undefined}
+            </AgentProgress.Summary>
+            <AgentProgress.Indicator />
+          </AgentProgress.Header>
+          <AgentProgress.Content>
+            <AgentProgress.List>
+              {hasWorkers
+                ? working!.map((task) => {
+                    const [who, ...rest] = task.split(" · ")
+                    const detail = rest.join(" · ")
+                    return (
+                      <AgentProgress.Task
+                        key={who}
+                        status={paused ? "requires-action" : "active"}
+                        activeLabel={detail || who}
+                      >
+                        <AgentProgress.TaskTitle>{who}</AgentProgress.TaskTitle>
+                        {detail ? (
+                          <AgentProgress.TaskDescription>{detail}</AgentProgress.TaskDescription>
+                        ) : null}
+                      </AgentProgress.Task>
+                    )
+                  })
+                : items.slice(-8).map((item, idx, arr) => {
+                    const label = stepLabel(item)
+                    const isLast = idx === arr.length - 1
+                    const taskStatus: AgentProgressTaskStatus =
+                      isLast && paused
+                        ? "requires-action"
+                        : isLast
+                          ? "active"
+                          : stepError(label)
+                            ? "error"
+                            : "complete"
+                    return (
+                      <AgentProgress.Task
+                        key={typeof item === "string" ? `${idx}:${item}` : item.id}
+                        status={taskStatus}
+                      >
+                        <AgentProgress.TaskTitle>
+                          {typeof item === "string" ? item : <StepDetails step={item} />}
+                        </AgentProgress.TaskTitle>
+                      </AgentProgress.Task>
+                    )
+                  })}
+            </AgentProgress.List>
+          </AgentProgress.Content>
+        </>
+      )}
+    </AgentProgress>
   )
 }
 

@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react"
 import { Button, Modal } from "@heroui/react"
-import { ChatAttachment } from "@heroui-pro/react/chat-attachment"
-import { imageLimit } from "../protocol"
+import { ChatAttachment, ChatAttachmentGroup } from "@heroui-pro/react/chat-attachment"
+import { imageLimit, type TextAttachment } from "../protocol"
 import { api, Dialog } from "./shared"
+
+export { ChatAttachmentGroup }
 
 export function pastedFiles(data: DataTransfer) {
   const files = Array.from(data.files)
@@ -59,11 +61,21 @@ export async function loadImage(id: string) {
   return url
 }
 
-export function Picture({ src, index, remove }: { src: string; index: number; remove?: () => void }) {
+export function Picture({
+  src,
+  index,
+  remove,
+  surface,
+}: {
+  src: string
+  index: number
+  remove?: () => void
+  surface?: "composer" | "message"
+}) {
   const [open, show] = useState(false)
   const label = "Image " + (index + 1)
   return (
-    <ChatAttachment className="picture" mediaType="image" src={src} name={label}>
+    <ChatAttachment className="picture" mediaType="image" src={src} name={label} surface={surface}>
       <Button
         variant="ghost"
         isIconOnly
@@ -77,6 +89,55 @@ export function Picture({ src, index, remove }: { src: string; index: number; re
         <Dialog title={label} wide close={() => show(false)}>
           <Modal.Body>
             <img className="max-h-[70vh] object-contain rounded-lg" src={src} alt={label} />
+          </Modal.Body>
+        </Dialog>
+      )}
+    </ChatAttachment>
+  )
+}
+
+export function FileAttachment({
+  file,
+  remove,
+  surface,
+}: {
+  file: TextAttachment
+  remove?: () => void
+  surface?: "composer" | "message"
+}) {
+  const [open, show] = useState(false)
+  const bytes = new TextEncoder().encode(file.text).length
+  if (surface === "composer") {
+    return (
+      <ChatAttachment className="filePill" name={file.name} size={bytes} surface="composer">
+        <ChatAttachment.Preview />
+        <ChatAttachment.Info>
+          <ChatAttachment.Name />
+          <ChatAttachment.Type />
+        </ChatAttachment.Info>
+        {remove && <ChatAttachment.Remove aria-label={"Remove " + file.name} onPress={remove} />}
+      </ChatAttachment>
+    )
+  }
+  return (
+    <ChatAttachment className="sentAttachment" name={file.name} size={bytes} surface="message">
+      <button
+        type="button"
+        className="attachmentTrigger"
+        aria-label={"Preview " + file.name}
+        onClick={() => show(true)}
+      >
+        <ChatAttachment.Preview />
+        <ChatAttachment.Info>
+          <ChatAttachment.Name />
+          <ChatAttachment.Type />
+          <ChatAttachment.Size />
+        </ChatAttachment.Info>
+      </button>
+      {open && (
+        <Dialog title={file.name} wide close={() => show(false)}>
+          <Modal.Body>
+            <pre className="attachmentPreview">{file.text}</pre>
           </Modal.Body>
         </Dialog>
       )}
