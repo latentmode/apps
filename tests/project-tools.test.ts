@@ -20,6 +20,7 @@ import { projectTools } from "../apps/runner/project-tools"
 import { commandMode, projectCommand, ProjectCommands } from "../apps/runner/project-command"
 import type { Access } from "../packages/protocol"
 import { compactHistory } from "../apps/runner/context"
+import { LoopGuard, ParagraphDeduper } from "../apps/runner/loop-guard"
 
 let tmp: string
 let root: string
@@ -1180,5 +1181,166 @@ test("tree listing, glob/regex search, replace_all, trailing-whitespace edits an
   expect(all.error).toBe(false)
   expect(readFileSync(join(root, "src/nested/helper.ts"), "utf8")).toBe(
     "export const qux = 1\nconst bar = qux + 1\nexport const baz = qux * 2\n",
+  )
+})
+
+test("LoopGuard catches 3-call cycles, resets after mutations, and ParagraphDeduper suppresses repeated progress", () => {
+  const guard = new LoopGuard()
+  const make = (script: string, out: string) => ({
+    call: {
+      id: script,
+      type: "toolCall" as const,
+      name: "browser",
+      arguments: { action: "evaluate", tabID: "t1", script },
+    },
+    res: {
+      role: "toolResult" as const,
+      toolCallId: script,
+      toolName: "browser",
+      content: [{ type: "text" as const, text: out }],
+      isError: false,
+      timestamp: 0,
+    },
+  })
+  const cycle = [make("a()", "1"), make("b()", "2"), make("c()", "3")]
+  // Two cycles are allowed, third cycle triggers a strategy-change nudge.
+  expect(
+    guard.record(
+      cycle.map((x) => x.call),
+      cycle.map((x) => x.res),
+    ),
+  ).toBe("ok")
+  expect(
+    guard.record(
+      cycle.map((x) => x.call),
+      cycle.map((x) => x.res),
+    ),
+  ).toBe("ok")
+  expect(
+    guard.record(
+      cycle.map((x) => x.call),
+      cycle.map((x) => x.res),
+    ),
+  ).toBe("nudge")
+  // A state-changing browser click clears the trace and does not trigger stop.
+  const click = {
+    call: {
+      id: "c",
+      type: "toolCall" as const,
+      name: "browser",
+      arguments: { action: "click", tabID: "t1", selector: "button" },
+    },
+    res: {
+      role: "toolResult" as const,
+      toolCallId: "c",
+      toolName: "browser",
+      content: [{ type: "text" as const, text: "Clicked" }],
+      isError: false,
+      timestamp: 0,
+    },
+  }
+  expect(guard.record([click.call], [click.res])).toBe("ok")
+  // Repeating the same 3-call cycle again triggers strike 2 -> stop.
+  expect(
+    guard.record(
+      cycle.map((x) => x.call),
+      cycle.map((x) => x.res),
+    ),
+  ).toBe("ok")
+  expect(
+    guard.record(
+      cycle.map((x) => x.call),
+      cycle.map((x) => x.res),
+    ),
+  ).toBe("ok")
+  expect(
+    guard.record(
+      cycle.map((x) => x.call),
+      cycle.map((x) => x.res),
+    ),
+  ).toBe("stop")
+
+  const deduper = new ParagraphDeduper()
+  const emitted: string[] = []
+  const para =
+    "Checking the embedded player DOM to verify whether the iframe source resolves cleanly without a redirect loop."
+  const r1 = deduper.startRound((d) => emitted.push(d))
+  r1.push(para)
+  expect(r1.finish(true)).toEqual({ emitted: true, suppressed: false })
+  const r2 = deduper.startRound((d) => emitted.push(d))
+  r2.push(para.slice(0, 40))
+  r2.push(para.slice(40))
+  expect(r2.finish(true)).toEqual({ emitted: false, suppressed: true })
+  const r3 = deduper.startRound((d) => emitted.push(d))
+  r3.push(para + "\n\nTrying a different selector instead.")
+  expect(r3.finish(true)).toEqual({ emitted: true, suppressed: true })
+  expect(emitted.join("")).toBe(para + "Trying a different selector instead.")
+})
+
+test("repeated browser evaluation loop triggers strategy nudge, stops cleanly, and stores duplicate paragraph once", async () => {
+  type FullBody = RequestBody & {
+    temperature?: number
+    repetition_penalty?: number
+    presence_penalty?: number
+  }
+  const seenBodies: FullBody[] = []
+  const repeatedPara =
+    "I inspected the current browser tab and checked the embedded player frames to see whether any stream URL resolved cleanly on this page without errors."
+  let rounds = 0
+  await withFlint(
+    (body) => {
+      seenBodies.push(body as FullBody)
+      rounds++
+      if (!body.tools?.length) return streamReply({ content: "Stopped after detecting a repeating check." })
+      return streamReply(
+        {
+          content: repeatedPara,
+          tool_calls: [
+            {
+              index: 0,
+              id: "c" + rounds + "a",
+              type: "function",
+              function: {
+                name: "run_command",
+                arguments: JSON.stringify({ command: "echo same-output-1" }),
+              },
+            },
+            {
+              index: 1,
+              id: "c" + rounds + "b",
+              type: "function",
+              function: {
+                name: "run_command",
+                arguments: JSON.stringify({ command: "echo same-output-2" }),
+              },
+            },
+          ],
+        },
+        "tool_calls",
+      )
+    },
+    async (r) => {
+      const t = await r.begin({
+        app: "agent",
+        project: r.addProject(root).id,
+        choice: { engine: "flint", model: "fixture" },
+        access: "full",
+        prompt: "Check the page",
+      })
+      while (r.active.has(t.id)) await Bun.sleep(5)
+      const saved = r.read(t.id)
+      const reply = saved.messages.at(-1)!
+      expect(reply.error).toBeUndefined()
+      expect(seenBodies[0].temperature).toBe(0.4)
+      expect(seenBodies[0].repetition_penalty).toBe(1.05)
+      expect(seenBodies[0].presence_penalty).toBe(0.2)
+      // Must break the loop well before 10 rounds and escalate sampling after strike 1.
+      expect(seenBodies.length).toBeLessThanOrEqual(7)
+      expect(seenBodies.some((b) => b.messages.some((m) => m.content.includes("Loop detected")))).toBe(true)
+      expect(seenBodies.some((b) => (b.temperature ?? 0) > 0.4)).toBe(true)
+      // The repeated paragraph is stored once, not once per round.
+      expect(reply.text.split(repeatedPara).length - 1).toBe(1)
+      expect(reply.text).toContain("Stopped after detecting a repeating check.")
+    },
   )
 })

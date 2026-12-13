@@ -95,6 +95,14 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
     p.executableURL = runner
     p.arguments = [resources.appendingPathComponent("dist").path]
     p.currentDirectoryURL = resources
+    var env = ProcessInfo.processInfo.environment
+    let existingNoProxy = env["NO_PROXY"] ?? env["no_proxy"] ?? ""
+    let loopback = ["127.0.0.1", "localhost", "::1"]
+    let parts = existingNoProxy.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    let merged = (parts + loopback.filter { !parts.contains($0) }).joined(separator: ",")
+    env["NO_PROXY"] = merged
+    env["no_proxy"] = merged
+    p.environment = env
     p.standardInput = FileHandle.nullDevice
     p.standardOutput = FileHandle.nullDevice
     p.standardError = FileHandle.nullDevice

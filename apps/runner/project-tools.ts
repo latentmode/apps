@@ -484,7 +484,7 @@ export function projectTools(
           result +
           "\nEnd of " +
           source +
-          ". Continue the current request. When complete, report the observed results.",
+          ". Do not repeat identical calls if the page did not change; report the observed results once answered.",
       }
     }
     if (call.name === "websearch") {

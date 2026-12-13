@@ -32,6 +32,7 @@ import {
 } from "./context"
 import { runCLI } from "./sessions"
 import { projectTools } from "./project-tools"
+import { LoopGuard, ParagraphDeduper } from "./loop-guard"
 import { subagents, type ToolBudget, type WorkerMode } from "./subagents"
 import type { CommandSession } from "./project-command"
 import type { BrowserCall } from "./browser"
@@ -363,17 +364,33 @@ export async function run(request: Run, cast: Character[] = []) {
     request.progress?.({ used: contextSize(context), limit })
   }
   const { stream } = await import("@earendil-works/pi-ai/api/openai-completions")
-  const generate = (maxTokens: number) =>
-    stream(model, normalizeContext(context), {
+  const loopGuard = project ? new LoopGuard() : undefined
+  const deduper = project ? new ParagraphDeduper() : undefined
+  const baseTemperature =
+    local && project
+      ? 0.4
+      : project || writing?.mode === "edit"
+        ? 0.2
+        : request.story || request.character?.title
+          ? 0.82
+          : 0.7
+  const generate = (maxTokens: number) => {
+    const recovered = (loopGuard?.strikeCount ?? 0) > 0
+    return stream(model, normalizeContext(context), {
       apiKey,
       signal,
-      temperature:
-        project || writing?.mode === "edit" ? 0.2 : request.story || request.character?.title ? 0.82 : 0.7,
+      temperature: recovered ? Math.min(0.6, baseTemperature + 0.15) : baseTemperature,
       maxTokens,
       samplingParams: local
         ? {
             top_k: 64,
             top_p: 0.95,
+            ...(project
+              ? {
+                  repetition_penalty: 1.05,
+                  presence_penalty: recovered ? 0.4 : 0.2,
+                }
+              : {}),
             priority: request.worker ? "normal" : "foreground",
             chat_template_kwargs: { enable_thinking: false },
           }
@@ -381,7 +398,9 @@ export async function run(request: Run, cast: Character[] = []) {
       fetch: ((input: RequestInfo | URL, init?: RequestInit) =>
         fetch(input, { ...init, redirect: "error" })) as typeof fetch,
     })
+  }
   const retryable = /\b(429|502|503|529)\b|overloaded|temporarily unavailable|rate.?limit/i
+  let needsBreak = false
   for (let round = 0; ; round++) {
     signal.throwIfAborted()
     let reply: AssistantMessage | undefined
@@ -391,13 +410,22 @@ export async function run(request: Run, cast: Character[] = []) {
       throw Error(
         "The current request and latest results exceed the working budget. Use a smaller attachment or ask for a narrower step.",
       )
+    const emitDelta = (delta: string) => {
+      if (needsBreak) {
+        request.text("\n\n")
+        needsBreak = false
+      }
+      emitted = true
+      request.text(delta)
+    }
+    const roundText = deduper?.startRound(emitDelta)
     for (let attempt = 0; ; attempt++) {
       let streamError: string | undefined
       for await (const ev of generate(Math.min(model.maxTokens, available))) {
         if (ev.type === "done") reply = ev.message
         if (ev.type === "text_delta" && ev.delta) {
-          emitted = true
-          request.text(ev.delta)
+          if (roundText) roundText.push(ev.delta)
+          else emitDelta(ev.delta)
         }
         if (writing && ev.type === "done" && ev.reason === "length")
           throw Error("The response was cut off. Select a shorter passage and retry.")
@@ -433,6 +461,7 @@ export async function run(request: Run, cast: Character[] = []) {
       )
     }
     if (!project || !reply) {
+      roundText?.finish(false)
       if (agent)
         request.progress?.({ used: historySize(thread, thread.messages.length, memory(), overhead), limit })
       return
@@ -440,6 +469,8 @@ export async function run(request: Run, cast: Character[] = []) {
     if (reply.stopReason === "length")
       throw Error("The model hit its output limit. Incomplete tool calls were skipped. Try a smaller change.")
     const calls = reply.content.filter((part) => part.type === "toolCall")
+    const textOutcome = roundText?.finish(calls.length > 0)
+    if (textOutcome?.emitted) emitted = true
     if (!calls.length) {
       if (agent)
         request.progress?.({ used: historySize(thread, thread.messages.length, memory(), overhead), limit })
@@ -447,10 +478,11 @@ export async function run(request: Run, cast: Character[] = []) {
     }
     if (!context.tools || calls.length > 16)
       throw Error("The model exceeded the tool limit. Review the changes before continuing.")
-    if (emitted) request.text("\n\n")
+    if (emitted) needsBreak = true
     // Keep tool exchanges in this generation only. The thread stores the answer and activity labels.
     const batchStart = context.messages.length
     context.messages.push(reply)
+    const batchResults: ToolResultMessage[] = []
     let failed = false
     for (let i = 0; i < calls.length;) {
       if (project.isReadOnly(calls[i])) {
@@ -463,6 +495,7 @@ export async function run(request: Run, cast: Character[] = []) {
             : await Promise.all(slice.map((call) => project.execute(call, failed)))
         for (const result of results) {
           failed ||= result.isError
+          batchResults.push(result)
           context.messages.push(result)
         }
         i = j
@@ -470,8 +503,13 @@ export async function run(request: Run, cast: Character[] = []) {
       }
       const result = await project.execute(calls[i], failed)
       failed ||= result.isError
+      batchResults.push(result)
       context.messages.push(result)
       if (project.denied) {
+        if (needsBreak) {
+          request.text("\n\n")
+          needsBreak = false
+        }
         request.text("Permission denied. Stopped this turn. Earlier changes, if any, remain on disk.")
         return
       }
@@ -506,6 +544,26 @@ export async function run(request: Run, cast: Character[] = []) {
         content: "Tool budget reached. Summarize actual results and remaining work now.",
         timestamp: Date.now(),
       })
+    } else if (loopGuard) {
+      const action = loopGuard.record(calls, batchResults, !!textOutcome?.suppressed)
+      if (action === "nudge") {
+        request.activity("Loop detected · prompting strategy change")
+        context.messages.push({
+          role: "user",
+          content:
+            "Loop detected: you repeated the same tool call(s) with identical results three times without progress. Do not repeat the same calls or repeat earlier paragraphs. Change strategy (use a different tool, selector, or approach) or stop calling tools and report what you found and what is blocked.",
+          timestamp: Date.now(),
+        })
+      } else if (action === "stop") {
+        request.activity("Repeated loop · stopping tool calls")
+        context.tools = undefined
+        context.messages.push({
+          role: "user",
+          content:
+            "Repeated loop detected again. Stop calling tools now and summarize your actual findings, what failed, and what remains.",
+          timestamp: Date.now(),
+        })
+      }
     }
   }
 }
