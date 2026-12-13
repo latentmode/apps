@@ -864,12 +864,63 @@ small,
 .filePill {
   max-width: 100%;
 }
-.composer .accessTrigger {
+.composer .accessTrigger,
+.composer .thinkTrigger,
+.storyAsk .thinkTrigger {
   gap: 6px;
   color: var(--ghost);
   padding: 0 8px;
   letter-spacing: 0;
   font-size: 12px;
+  transition:
+    color var(--dur-fast) var(--ease-snappy),
+    background-color var(--dur-fast) var(--ease-snappy);
+}
+.thinkTrigger[data-thinking="on"] {
+  color: var(--strong);
+  background: color-mix(in srgb, var(--purple) 13%, transparent);
+}
+.thinkTrigger[data-thinking="on"]:hover {
+  background: color-mix(in srgb, var(--purple) 20%, transparent);
+}
+.thinkTrigger[data-thinking="on"] svg:first-child {
+  color: var(--purple);
+}
+.thinkTrigger[data-thinking="off"]:hover {
+  color: var(--strong);
+}
+.thinkMenu {
+  width: min(264px, calc(100vw - 28px));
+}
+.thinkMenu [data-slot="description"] {
+  white-space: normal;
+}
+.log {
+  width: 100%;
+  margin: 4px 0;
+  color: var(--ghost);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.log .disclosure__content {
+  transition:
+    height 220ms var(--ease-out),
+    opacity 180ms var(--ease-out);
+}
+.log .reasoning__trigger {
+  transition:
+    color var(--dur-fast) var(--ease-snappy),
+    background-color var(--dur-fast) var(--ease-snappy),
+    transform var(--dur-fast) var(--ease-snappy);
+}
+.log .reasoning__trigger[data-pressed="true"] {
+  transform: scale(0.99);
+}
+.storyThinking {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 [data-access="full"] .lucide-shield-off,
 .dot.waiting {
@@ -926,7 +977,8 @@ small,
   justify-content: flex-end;
 }
 @container (max-width: 435px) {
-  .composer .accessTrigger span {
+  .composer .accessTrigger span,
+  .composer .thinkTrigger span {
     display: none;
   }
   .agent .composer .prompt-input__toolbar-end {
@@ -1410,6 +1462,7 @@ small,
 }
 .startMenu,
 .accessMenu,
+.thinkMenu,
 .model-selector__popover,
 .select__popover {
   background: var(--overlay);
@@ -1419,6 +1472,7 @@ small,
 }
 .dark .startMenu,
 .dark .accessMenu,
+.dark .thinkMenu,
 .dark .model-selector__popover,
 .dark .select__popover {
   background: var(--surface-secondary);

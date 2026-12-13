@@ -26,7 +26,14 @@ import { proposedText } from "../../packages/protocol/manuscript"
 import { DiffView, Highlights, StoryHistory } from "./Changes"
 import { api, Dialog, Field, IconButton, native, type Editor } from "../../packages/ui/shared"
 import { blank, inspirations } from "./CharacterEditor"
-import { Bubble, Models, type ConversationProps } from "../../packages/ui/Conversation"
+import {
+  Bubble,
+  Models,
+  ThinkingControl,
+  useThinkingEffort,
+  type ConversationProps,
+} from "../../packages/ui/Conversation"
+import { ThinkingTrace } from "../agent/Access"
 import { words, type Story, type Character, type Thread } from "../../packages/protocol"
 type Props = Editor & {
   characters: Character[]
@@ -243,6 +250,7 @@ export function Manuscript({
   const [dismissed, dismiss] = useState(() => localStorage.getItem("dismiss." + story.id))
   const [requestBase, track] = useState<number>()
   const [legacy, showLegacy] = useState(false)
+  const { efforts, activeThinking, changeThinking } = useThinkingEffort(chat.choice, chat.services)
   const last = chat.thread?.messages.at(-1)
   const action = last?.writing
   const busy = last?.status === "running"
@@ -387,12 +395,21 @@ export function Manuscript({
     void run(async () => {
       const base = committed.current.updated
       track(base)
-      await chat.send(prompt, undefined, {
-        base,
-        mode: operation,
-        start: selection?.[0],
-        end: selection?.[1],
-      })
+      await chat.send(
+        prompt,
+        undefined,
+        {
+          base,
+          mode: operation,
+          start: selection?.[0],
+          end: selection?.[1],
+        },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        activeThinking,
+      )
       write("")
     })
   }
@@ -500,6 +517,9 @@ export function Manuscript({
               {hint}
             </span>
           </div>
+          {!!last?.thinking && (
+            <ThinkingTrace text={last.thinking} streaming={false} lineStatus={last.status} />
+          )}
           <DiffView before={doc} after={preview} characters={characters} />
           <div className="bar commitBar">
             <Button
@@ -584,9 +604,14 @@ export function Manuscript({
             </div>
           )}
           {busy && (
-            <div role="status" className="bar writingProgress">
-              <ChatLoader.Dots />
-              {action?.mode === "edit" || action?.mode === "selection" ? "Preparing changes…" : "Writing…"}
+            <div className="storyThinking">
+              {!!last?.thinking && (
+                <ThinkingTrace text={last.thinking} streaming={busy && !last.text} lineStatus={last.status} />
+              )}
+              <div role="status" className="bar writingProgress">
+                <ChatLoader.Dots />
+                {action?.mode === "edit" || action?.mode === "selection" ? "Preparing changes…" : "Writing…"}
+              </div>
             </div>
           )}
           <div className="storyAsk">
@@ -634,6 +659,12 @@ export function Manuscript({
                 </Segment>
               ) : null}
               <Models {...chat} />
+              <ThinkingControl
+                efforts={efforts}
+                value={activeThinking}
+                change={changeThinking}
+                disabled={busy || locked}
+              />
               <span className="space" />
               <Button
                 size="sm"

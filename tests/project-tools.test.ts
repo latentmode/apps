@@ -1502,3 +1502,80 @@ test("Flint thinking effort sends reasoning_effort, streams thinking deltas, and
     db.close()
   }
 })
+
+test("thinking defaults ON using model default across Chat and Scenes, and turns OFF when requested", async () => {
+  const oldPort = process.env.FLINT_PORT
+  const db = new Library(":memory:")
+  const seen: Record<string, unknown>[] = []
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(req) {
+      if (new URL(req.url).pathname === "/v1/models") {
+        return Response.json({
+          data: [
+            {
+              id: "qwen4-think",
+              context_length: 131072,
+              reasoning: { thinks: true, efforts: ["low", "high", "xhigh"], default: "high" },
+            },
+          ],
+        })
+      }
+      seen.push((await req.json()) as Record<string, unknown>)
+      const chunks = [
+        {
+          id: "c1",
+          object: "chat.completion.chunk",
+          created: 1,
+          model: "qwen4-think",
+          choices: [
+            {
+              index: 0,
+              delta: { role: "assistant", reasoning_content: "Deep thought." },
+              finish_reason: null,
+            },
+          ],
+        },
+        {
+          id: "c1",
+          object: "chat.completion.chunk",
+          created: 1,
+          model: "qwen4-think",
+          choices: [{ index: 0, delta: { content: "Reply." }, finish_reason: "stop" }],
+        },
+      ]
+      return new Response(chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n", {
+        headers: { "Content-Type": "text/event-stream" },
+      })
+    },
+  })
+  try {
+    process.env.FLINT_PORT = String(server.port)
+    const r = new Runner(db)
+    const chatDefault = await r.begin({
+      app: "chat",
+      choice: { engine: "flint", model: "qwen4-think" },
+      prompt: "Hello",
+    })
+    while (r.active.has(chatDefault.id)) await Bun.sleep(5)
+    expect(seen[0].reasoning_effort).toBe("high")
+    expect(seen[0].chat_template_kwargs).toEqual({ enable_thinking: true })
+    expect(r.read(chatDefault.id).messages.at(-1)?.thinking).toBe("Deep thought.")
+
+    const chatOff = await r.begin({
+      app: "chat",
+      choice: { engine: "flint", model: "qwen4-think" },
+      thinking: "off",
+      prompt: "Fast answer",
+    })
+    while (r.active.has(chatOff.id)) await Bun.sleep(5)
+    expect(seen[1].reasoning_effort).toBeUndefined()
+    expect(seen[1].chat_template_kwargs).toEqual({ enable_thinking: false })
+  } finally {
+    if (oldPort === undefined) delete process.env.FLINT_PORT
+    else process.env.FLINT_PORT = oldPort
+    server.stop(true)
+    db.close()
+  }
+})

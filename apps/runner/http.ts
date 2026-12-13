@@ -1,8 +1,9 @@
 import { join } from "node:path"
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto"
+import pkg from "../../package.json"
 import { HOST } from "../../packages/protocol"
 import { Runner, providerStatus, setKey } from "./runner"
-import { localModels, modelReasoning, modelWindows } from "./providers"
+import { localModels, modelReasoning, modelReasoningDefaults, modelWindows } from "./providers"
 
 function equal(x: string, y: string) {
   const a = Buffer.from(x),
@@ -35,9 +36,11 @@ export function serve(runner: Runner, token: string, dist: string, port: number)
       if (req.method === "GET") {
         if (path === "/health") {
           const challenge = new URL(req.url).searchParams.get("challenge") || ""
-          if (!/^[a-zA-Z0-9-]{32,64}$/.test(challenge)) return json({ runner: "latent", version: 1 })
+          if (!/^[a-zA-Z0-9-]{32,64}$/.test(challenge))
+            return json({ runner: "latent", version: 1, appVersion: pkg.version })
           return json({
             runner: "latent",
+            appVersion: pkg.version,
             proof: createHmac("sha256", token)
               .update("latent-launch:" + challenge)
               .digest("hex"),
@@ -82,10 +85,25 @@ export function serve(runner: Runner, token: string, dist: string, port: number)
           case "/api/models": {
             const flint = data?.localOnly === true ? await localModels(true) : undefined
             const reasoning = flint ? modelReasoning(flint) : undefined
+            const reasoningDefault = flint ? modelReasoningDefaults(flint) : undefined
             const providers = flint
-              ? { flint, windows: modelWindows(flint), ...(reasoning ? { reasoning } : {}) }
+              ? {
+                  flint,
+                  windows: modelWindows(flint),
+                  ...(reasoning ? { reasoning } : {}),
+                  ...(reasoningDefault ? { reasoningDefault } : {}),
+                }
               : await providerStatus()
             return json({ ...providers, budgets: runner.db.budgets() })
+          }
+          case "/api/shutdown": {
+            if (runner.active.size > 0) return json({ ok: false, busy: true })
+            setTimeout(() => {
+              runner.commands.shutdown()
+              server.stop(true)
+              process.exit(0)
+            }, 30)
+            return json({ ok: true })
           }
           case "/api/model-budgets":
             return json(runner.configureBudgets(data.changes))

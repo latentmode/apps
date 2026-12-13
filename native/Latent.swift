@@ -81,7 +81,7 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
   }
 
   // Only hand off the credential after the localhost process proves possession of the file.
-  private func authenticate() async -> String? {
+  private func authenticate() async -> (key: String, appVersion: String?)? {
     let nonce = UUID().uuidString
     guard
       let key = try? String(
@@ -89,13 +89,39 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
       key.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil,
       let url = URL(string: origin + "/health?challenge=" + nonce),
       let (data, response) = try? await session.data(from: url), response.url == url,
-      let json = try? JSONSerialization.jsonObject(with: data) as? [String: String]
+      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let proofValue = json["proof"] as? String
     else { return nil }
     let proof = HMAC<SHA256>.authenticationCode(
       for: Data(("latent-launch:" + nonce).utf8),
       using: SymmetricKey(data: Data(key.utf8))
     ).map { String(format: "%02x", $0) }.joined()
-    return json["proof"] == proof ? key : nil
+    guard proofValue == proof else { return nil }
+    return (key: key, appVersion: json["appVersion"] as? String)
+  }
+  private func stopOlderRunner(key: String, runnerVersion: String?) async -> Bool {
+    guard let url = URL(string: origin + "/api/shutdown") else { return false }
+    var req = URLRequest(url: url)
+    req.httpMethod = "POST"
+    req.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    req.httpBody = Data("{}".utf8)
+    if let (data, response) = try? await session.data(for: req),
+      let http = response as? HTTPURLResponse
+    {
+      if http.statusCode == 200,
+        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        json["ok"] as? Bool == true
+      {
+        return true
+      }
+      // Runners built before 0.1.17 lacked /api/shutdown and appVersion.
+      if http.statusCode == 404 && runnerVersion == nil {
+        _ = try? LatentUpdater.runTool("/usr/bin/pkill", ["-x", "LatentRunner"])
+        return true
+      }
+    }
+    return false
   }
   private func startRunner() throws {
     guard let runner = Bundle.main.url(forAuxiliaryExecutable: "LatentRunner"),
@@ -122,19 +148,31 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
     process = p
   }
   private func connect() async {
-    var key = await authenticate()
-    if key == nil {
+    var auth = await authenticate()
+    let bundleVersion = LatentUpdater.resolveCurrentVersion()
+    if let existing = auth,
+      LatentUpdater.isVersion(bundleVersion, newerThan: existing.appVersion ?? "0.0.0")
+    {
+      if await stopOlderRunner(key: existing.key, runnerVersion: existing.appVersion) {
+        for _ in 0..<24 {
+          try? await Task.sleep(nanoseconds: 100_000_000)
+          if await authenticate() == nil { break }
+        }
+        auth = await authenticate()
+      }
+    }
+    if auth == nil {
       do { try startRunner() } catch {
         errorPanel("The bundled runner couldn’t start. Reinstall \(name) and try again.")
         return
       }
       for _ in 0..<40 {
         try? await Task.sleep(nanoseconds: 125_000_000)
-        key = await authenticate()
-        if key != nil { break }
+        auth = await authenticate()
+        if auth != nil { break }
       }
     }
-    guard let key else {
+    guard let key = auth?.key else {
       errorPanel("The local runner couldn’t start or be verified. Check port 3300 on this Mac.")
       return
     }

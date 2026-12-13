@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Button, Description, Dropdown, Label } from "@heroui/react"
 import {
   AgentProgress,
@@ -250,6 +250,17 @@ export function ThinkingTrace({
   streaming: boolean
   lineStatus?: Line["status"]
 }) {
+  const startedRef = useRef<number | null>(streaming ? Date.now() : null)
+  const [elapsed, setElapsed] = useState<string | undefined>(undefined)
+  useEffect(() => {
+    if (streaming) {
+      if (startedRef.current === null) startedRef.current = Date.now()
+    } else if (startedRef.current !== null) {
+      const secs = Math.max(1, Math.round((Date.now() - startedRef.current) / 1000))
+      setElapsed(`${secs}s`)
+      startedRef.current = null
+    }
+  }, [streaming])
   const status: ReasoningStatus = streaming
     ? "streaming"
     : lineStatus === "error"
@@ -258,12 +269,14 @@ export function ThinkingTrace({
         ? "stopped"
         : "complete"
   return (
-    <Reasoning className="log thinking" status={status} autoExpand={false} collapseDelay={Infinity}>
-      <Reasoning.Trigger>
-        {streaming ? <Reasoning.Loader /> : null}
-        <Reasoning.Label>{streaming ? <TextShimmer>Thinking</TextShimmer> : "Thought"}</Reasoning.Label>
-        <Reasoning.Indicator />
-      </Reasoning.Trigger>
+    <Reasoning
+      className="log thinking"
+      status={status}
+      duration={elapsed}
+      autoExpand={true}
+      collapseDelay={800}
+    >
+      <Reasoning.Trigger />
       <Reasoning.Content>
         <Reasoning.Text>{text}</Reasoning.Text>
       </Reasoning.Content>

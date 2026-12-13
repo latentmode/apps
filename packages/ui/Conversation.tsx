@@ -1,6 +1,6 @@
 import type { Writing } from "../protocol/manuscript"
 import { useRef, useState, useEffect, lazy, Suspense, type ReactNode } from "react"
-import { Button, Dropdown, Tooltip } from "@heroui/react"
+import { Button, Description, Dropdown, Label, Tooltip } from "@heroui/react"
 import { ChatConversation } from "@heroui-pro/react/chat-conversation"
 import { ChatMessage } from "@heroui-pro/react/chat-message"
 import { ChatMessageActions } from "@heroui-pro/react/chat-message-actions"
@@ -446,6 +446,118 @@ const sceneIdeas = [
   },
 ]
 
+const effortMeta: Record<ThinkingEffort, { label: string; short: string; description: string }> = {
+  off: { label: "Off", short: "Think off", description: "Answer directly without thinking." },
+  low: { label: "Low", short: "Think · Low", description: "Quick, lightweight reasoning." },
+  high: { label: "High", short: "Think · High", description: "Balanced reasoning before replying." },
+  xhigh: { label: "Extra high", short: "Think · XHigh", description: "Deepest reasoning for hard tasks." },
+}
+
+export function useThinkingEffort(choice: Choice, services: Services) {
+  const [saved, setSaved] = useState<ThinkingEffort | null>(() => {
+    const raw = preference<ThinkingEffort | null>("thinking.effort", null)
+    return raw && thinkingEfforts.includes(raw) ? raw : null
+  })
+  const efforts = choice.engine === "flint" ? services.reasoning?.[choice.model] : undefined
+  const modelDefault = (choice.engine === "flint" ? services.reasoningDefault?.[choice.model] : undefined) as
+    ThinkingEffort | undefined
+  const fallbackOn = (
+    modelDefault && efforts?.includes(modelDefault)
+      ? modelDefault
+      : efforts?.includes("high")
+        ? "high"
+        : efforts?.[0]
+  ) as ThinkingEffort | undefined
+  const activeThinking: ThinkingEffort | undefined = efforts?.length
+    ? saved === "off"
+      ? "off"
+      : saved && efforts.includes(saved)
+        ? saved
+        : fallbackOn
+    : undefined
+  function changeThinking(value: ThinkingEffort) {
+    localStorage.setItem("latent.thinking.effort", JSON.stringify(value))
+    setSaved(value)
+  }
+  return { efforts, activeThinking, changeThinking }
+}
+
+export function ThinkingControl({
+  efforts,
+  value,
+  change,
+  disabled,
+  placement = "top start",
+}: {
+  efforts?: string[]
+  value?: ThinkingEffort
+  change: (v: ThinkingEffort) => void
+  disabled?: boolean
+  placement?: "top start" | "top end"
+}) {
+  if (!efforts?.length || !value) return null
+  const enabled = value !== "off"
+  const singleEffort = efforts.length === 1 ? (efforts[0] as ThinkingEffort) : undefined
+  if (singleEffort) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-pressed={enabled}
+        aria-label={enabled ? "Thinking on" : "Thinking off"}
+        isDisabled={disabled}
+        className="thinkTrigger"
+        data-thinking={enabled ? "on" : "off"}
+        onPress={() => change(enabled ? "off" : singleEffort)}
+      >
+        <Brain size={15} />
+        <span>{enabled ? "Think" : "Think off"}</span>
+      </Button>
+    )
+  }
+  const label = effortMeta[value].short
+  return (
+    <Dropdown>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-label={"Thinking, " + effortMeta[value].label}
+        isDisabled={disabled}
+        className="thinkTrigger"
+        data-thinking={enabled ? "on" : "off"}
+      >
+        <Brain size={15} />
+        <span>{label}</span>
+        <ChevronDown size={13} />
+      </Button>
+      <Dropdown.Popover placement={placement} className="thinkMenu">
+        <Dropdown.Menu
+          aria-label="Thinking"
+          selectionMode="single"
+          disallowEmptySelection
+          selectedKeys={[value]}
+          onAction={(key) => change(key as ThinkingEffort)}
+        >
+          {(["off", ...efforts] as ThinkingEffort[]).map((level) => {
+            const meta = effortMeta[level]
+            return (
+              <Dropdown.Item key={level} id={level} textValue={meta.label}>
+                <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                  <Label>{meta.label}</Label>
+                  <Description>{meta.description}</Description>
+                </div>
+                {level === value && <Check size={15} className="shrink-0" aria-hidden />}
+              </Dropdown.Item>
+            )
+          })}
+        </Dropdown.Menu>
+      </Dropdown.Popover>
+    </Dropdown>
+  )
+}
+
 export function Conversation(props: ConversationProps) {
   const { thread, project, character, choice } = props
   const cache = "draft." + (thread?.id || character?.id || project?.id || (agent ? "agent" : "chat"))
@@ -466,21 +578,11 @@ export function Conversation(props: ConversationProps) {
     setAccess(value)
     focus()
   }
-  const [thinking, setThinking] = useState<ThinkingEffort>(() => {
-    const saved = preference<ThinkingEffort>("flint.thinking", "off")
-    return thinkingEfforts.includes(saved) ? saved : "off"
-  })
+  const { efforts, activeThinking, changeThinking: saveThinking } = useThinkingEffort(choice, props.services)
   function changeThinking(value: ThinkingEffort) {
-    localStorage.setItem("latent.flint.thinking", JSON.stringify(value))
-    setThinking(value)
+    saveThinking(value)
     focus()
   }
-  const efforts = choice.engine === "flint" ? props.services.reasoning?.[choice.model] : undefined
-  const activeThinking: ThinkingEffort | undefined = efforts?.length
-    ? thinking === "off" || efforts.includes(thinking)
-      ? thinking
-      : "off"
-    : undefined
   const [fork, branch] = useState<number>()
   const [sending, wait] = useState(false)
   const [showContext, openContext] = useState(false)
@@ -885,53 +987,12 @@ export function Conversation(props: ConversationProps) {
                     }}
                   />
                   {!modelInHeading && <Models {...props} />}
-                  {efforts?.length ? (
-                    <Dropdown>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={"Thinking effort, " + activeThinking}
-                        isDisabled={busy || sending}
-                        className="accessTrigger"
-                      >
-                        <Brain size={15} />
-                        <span>
-                          {activeThinking === "off"
-                            ? "No think"
-                            : activeThinking === "xhigh"
-                              ? "XHigh"
-                              : activeThinking![0].toUpperCase() + activeThinking!.slice(1)}
-                        </span>
-                        <ChevronDown size={13} />
-                      </Button>
-                      <Dropdown.Popover placement="top start">
-                        <Dropdown.Menu
-                          aria-label="Thinking effort"
-                          selectionMode="single"
-                          disallowEmptySelection
-                          selectedKeys={[activeThinking ?? "off"]}
-                          onAction={(key) => changeThinking(key as ThinkingEffort)}
-                        >
-                          {(["off", ...efforts] as ThinkingEffort[]).map((level) => {
-                            const label =
-                              level === "off"
-                                ? "Off"
-                                : level === "xhigh"
-                                  ? "Extra high"
-                                  : level[0].toUpperCase() + level.slice(1)
-                            return (
-                              <Dropdown.Item key={level} id={level} textValue={label}>
-                                <span>{label}</span>
-                                {level === activeThinking && (
-                                  <Check size={14} className="shrink-0" aria-hidden />
-                                )}
-                              </Dropdown.Item>
-                            )
-                          })}
-                        </Dropdown.Menu>
-                      </Dropdown.Popover>
-                    </Dropdown>
-                  ) : null}
+                  <ThinkingControl
+                    efforts={efforts}
+                    value={activeThinking}
+                    change={changeThinking}
+                    disabled={busy || sending}
+                  />
                   {agent && project && (
                     <ContextButton
                       thread={thread}

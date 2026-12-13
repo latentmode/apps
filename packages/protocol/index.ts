@@ -22,6 +22,7 @@ export type ModelLimits = {
   windows?: Record<string, number>
   budgets?: Record<string, number>
   reasoning?: Record<string, string[]>
+  reasoningDefault?: Record<string, string>
 }
 export type Services = ModelLimits & {
   flint: string[]

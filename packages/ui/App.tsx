@@ -221,14 +221,24 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
       if (document.hidden || checking) return
       checking = true
       try {
-        const { flint, windows, budgets, reasoning } = await api<Services>("models", { localOnly: true })
+        const { flint, windows, budgets, reasoning, reasoningDefault } = await api<Services>("models", {
+          localOnly: true,
+        })
         if (
           !disposed &&
-          JSON.stringify([flint, windows, budgets, reasoning]) !==
-            JSON.stringify([services.flint, services.windows, services.budgets, services.reasoning])
+          JSON.stringify([flint, windows, budgets, reasoning, reasoningDefault]) !==
+            JSON.stringify([
+              services.flint,
+              services.windows,
+              services.budgets,
+              services.reasoning,
+              services.reasoningDefault,
+            ])
         )
           configure((current) =>
-            current === services ? { ...current, flint, windows, budgets, reasoning } : current,
+            current === services
+              ? { ...current, flint, windows, budgets, reasoning, reasoningDefault }
+              : current,
           )
       } catch {
         // Preserve the last known list while the runner reconnects.

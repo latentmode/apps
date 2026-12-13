@@ -70,12 +70,17 @@ export function flint() {
 const windows = new Map<string, number>()
 const nonVisual = new Set<string>()
 const reasoningMap = new Map<string, string[]>()
+const reasoningDefaults = new Map<string, string>()
 export const textOnly = (id: string) => nonVisual.has(id)
 export function modelWindows(ids: string[]) {
   return Object.fromEntries(ids.filter((id) => windows.has(id)).map((id) => [id, windows.get(id)!]))
 }
 export function modelReasoning(ids: string[]) {
   const entries = ids.filter((id) => reasoningMap.has(id)).map((id) => [id, reasoningMap.get(id)!])
+  return entries.length ? Object.fromEntries(entries) : undefined
+}
+export function modelReasoningDefaults(ids: string[]) {
+  const entries = ids.filter((id) => reasoningDefaults.has(id)).map((id) => [id, reasoningDefaults.get(id)!])
   return entries.length ? Object.fromEntries(entries) : undefined
 }
 export async function localSummary(preferred?: string): Promise<SummaryTarget | undefined> {
@@ -117,14 +122,25 @@ async function readModels({ url, key }: ReturnType<typeof flint>) {
     windows.clear()
     nonVisual.clear()
     reasoningMap.clear()
+    reasoningDefaults.clear()
     for (const m of body.data) {
       if (m.vision === false || (Array.isArray(m.input_modalities) && !m.input_modalities.includes("image")))
         nonVisual.add(m.id)
-      if (m.reasoning?.thinks && Array.isArray(m.reasoning.efforts)) {
-        const efforts = m.reasoning.efforts.filter(
-          (e): e is string => typeof e === "string" && ["low", "high", "xhigh"].includes(e),
-        )
-        if (efforts.length) reasoningMap.set(m.id, efforts)
+      if (m.reasoning?.thinks) {
+        const raw = Array.isArray(m.reasoning.efforts)
+          ? m.reasoning.efforts.filter(
+              (e): e is string => typeof e === "string" && ["low", "high", "xhigh"].includes(e),
+            )
+          : []
+        const efforts = raw.length ? raw : ["high"]
+        reasoningMap.set(m.id, efforts)
+        const def =
+          typeof m.reasoning.default === "string" && efforts.includes(m.reasoning.default)
+            ? m.reasoning.default
+            : efforts.includes("high")
+              ? "high"
+              : efforts[0]
+        reasoningDefaults.set(m.id, def)
       }
       const limit = Math.min(
         ...[m.context_length, m.max_model_len].filter(
@@ -145,10 +161,12 @@ async function readModels({ url, key }: ReturnType<typeof flint>) {
 export async function services(routerSaved: boolean): Promise<Services> {
   const flint = await localModels()
   const reasoning = modelReasoning(flint)
+  const reasoningDefault = modelReasoningDefaults(flint)
   return {
     flint,
     windows: modelWindows(flint),
     ...(reasoning ? { reasoning } : {}),
+    ...(reasoningDefault ? { reasoningDefault } : {}),
     router: routerSaved || !!process.env.OPENROUTER_API_KEY,
     agents: Object.fromEntries(["codex", "claude", "agy"].map((e) => [e, !!binary(e as Engine)])),
   }
@@ -295,13 +313,14 @@ export async function run(request: Run, cast: Character[] = []) {
           delegate: request.worker ? undefined : subagents(request, run, budget),
         })
       : undefined
+  const supportedEfforts = local ? reasoningMap.get(id) : undefined
   const model: Model<"openai-completions"> = {
     id,
     name: id,
     api: "openai-completions",
     provider: engine,
     baseUrl: connection.url,
-    reasoning: false,
+    reasoning: !!supportedEfforts?.length,
     input:
       request.images?.size || (request.browser && !(local && textOnly(id))) ? ["text", "image"] : ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -385,13 +404,16 @@ export async function run(request: Run, cast: Character[] = []) {
   const { stream } = await import("@earendil-works/pi-ai/api/openai-completions")
   const loopGuard = project ? new LoopGuard() : undefined
   const deduper = project ? new ParagraphDeduper() : undefined
-  const supportedEfforts = local ? reasoningMap.get(id) : undefined
+  const defaultEffort = local
+    ? (reasoningDefaults.get(id) ?? (supportedEfforts?.includes("high") ? "high" : supportedEfforts?.[0]))
+    : undefined
   const requestedEffort =
-    local &&
-    request.thinkingEffort &&
-    request.thinkingEffort !== "off" &&
-    supportedEfforts?.includes(request.thinkingEffort)
-      ? request.thinkingEffort
+    local && supportedEfforts?.length
+      ? request.thinkingEffort === "off"
+        ? undefined
+        : request.thinkingEffort && supportedEfforts.includes(request.thinkingEffort)
+          ? request.thinkingEffort
+          : defaultEffort
       : undefined
   const baseTemperature =
     local && project
