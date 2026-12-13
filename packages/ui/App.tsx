@@ -15,11 +15,24 @@ import {
   FileDiff,
   Globe,
   Ellipsis,
+  ArrowDownToLine,
+  RotateCw,
 } from "lucide-react"
 import { LatentMark } from "./Artwork"
 import { ModelSettings } from "./ModelSettings"
 import { Review, ProjectDialog, ProjectMenu, useProjectGit } from "../../apps/agent/Projects"
-import { api, usePref, agent, appName, surface, native, Dialog, Field, IconButton } from "./shared"
+import {
+  api,
+  usePref,
+  agent,
+  appName,
+  surface,
+  native,
+  Dialog,
+  Field,
+  IconButton,
+  type AppUpdateState,
+} from "./shared"
 import {
   type Item,
   type Story,
@@ -145,6 +158,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
   const [query, search] = useState("")
   const [target, focus] = useState<Item>()
   const [review, inspect] = useState(false)
+  const [appUpdate, setAppUpdate] = useState<AppUpdateState | null>(null)
   const [toast, alert] = useState("")
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const notice = (v: string) => {
@@ -152,6 +166,17 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
     alert(v)
     timer.current = setTimeout(() => alert(""), 3300)
   }
+  const showNotice = useEffectEvent((v: string) => notice(v))
+  useEffect(() => {
+    if (!native) return
+    window.latentUpdate = (state) => setAppUpdate(state)
+    window.latentNotice = (message) => showNotice(message)
+    native.postMessage({ action: "updateState" })
+    return () => {
+      delete window.latentUpdate
+      delete window.latentNotice
+    }
+  }, [])
   function upsert(item: Item) {
     replace((old) =>
       old.some((i) => i.id === item.id && i.updated >= item.updated)
@@ -674,6 +699,64 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
             Settings<kbd>⌘ ,</kbd>
           </button>
         )}
+        {appUpdate &&
+          (appUpdate.phase === "available" ||
+            appUpdate.phase === "downloading" ||
+            appUpdate.phase === "installing" ||
+            appUpdate.phase === "ready") && (
+            <div className="updateCard" role="status">
+              <div className="updateCardRow">
+                <span className="ellipsis">
+                  {appUpdate.phase === "ready"
+                    ? `v${appUpdate.latestVersion} ready`
+                    : appUpdate.phase === "installing"
+                      ? "Verifying…"
+                      : appUpdate.phase === "downloading"
+                        ? `Updating v${appUpdate.latestVersion}`
+                        : `v${appUpdate.latestVersion} available`}
+                </span>
+                {appUpdate.phase === "available" && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="updateAction"
+                    onPress={() => native?.postMessage({ action: "installUpdate" })}
+                  >
+                    <ArrowDownToLine size={12} />
+                    Update
+                  </Button>
+                )}
+                {appUpdate.phase === "ready" && (
+                  <Button
+                    size="sm"
+                    className="updateAction"
+                    onPress={() => native?.postMessage({ action: "installUpdate" })}
+                  >
+                    <RotateCw size={12} />
+                    Restart
+                  </Button>
+                )}
+                {appUpdate.phase === "downloading" && (
+                  <span className="updatePct">{Math.round(appUpdate.downloadPct)}%</span>
+                )}
+              </div>
+              {appUpdate.phase === "downloading" && (
+                <div
+                  className="updateTrack"
+                  role="progressbar"
+                  aria-label="Update download progress"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(appUpdate.downloadPct)}
+                >
+                  <div
+                    className="updateFill"
+                    style={{ width: `${Math.max(2, Math.min(100, appUpdate.downloadPct))}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
         <div className="sideFoot">
           <button onClick={openPreferences} className="computer">
             <span className="displayIcon">
@@ -712,6 +795,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
             setModel={setModel}
             theme={theme}
             setTheme={themeTo}
+            appUpdate={appUpdate}
           />
         )}
         <header className="top" hidden={settingsPage}>

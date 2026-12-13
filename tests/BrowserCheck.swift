@@ -173,8 +173,53 @@ struct BrowserCheck {
           _ = try await run("evaluate", ["script": "1+1"])
           fatalError("Allowed a stale document")
         } catch PaneError.changed {}
+        // Verify OTA updater semver comparison, SHA256SUMS parsing, and per-app asset selection.
+        precondition(LatentUpdater.isVersion("0.1.16", newerThan: "0.1.15"))
+        precondition(LatentUpdater.isVersion("v0.2.0", newerThan: "0.1.99"))
+        precondition(LatentUpdater.isVersion("0.1.16", newerThan: "0.1.16-rc.1"))
+        precondition(!LatentUpdater.isVersion("0.1.15", newerThan: "0.1.15"))
+        precondition(!LatentUpdater.isVersion("0.1.14", newerThan: "0.1.15"))
+        let sums = """
+          6bb2e260b5e0f70b6822b20a54d8a0000118a0953ef75454b3fa5167c1659613  LatentAgent-0.1.15-arm64.dmg
+          10f659419f4a942f87dec1d1fb8537b7c474fc97397d3e26f49f58c7435eca91  LatentChat-0.1.15-arm64.dmg
+          3599aaf91b9999b84eda9fd2a8089167ed6ca4653bab7b0c78d142f3abc462cb  LatentScenes-0.1.15-arm64.dmg
+          """
+        precondition(
+          LatentUpdater.parseSha256Sums(sums, filename: "LatentAgent-0.1.15-arm64.dmg")
+            == "6bb2e260b5e0f70b6822b20a54d8a0000118a0953ef75454b3fa5167c1659613")
+        precondition(
+          LatentUpdater.parseSha256Sums(sums, filename: "LatentChat-0.1.15-arm64.dmg")
+            == "10f659419f4a942f87dec1d1fb8537b7c474fc97397d3e26f49f58c7435eca91")
+        let mockAssets: [[String: Any]] = [
+          [
+            "name": "LatentChat-0.1.16-arm64.dmg",
+            "browser_download_url": "https://example.com/LatentChat-0.1.16-arm64.dmg",
+            "size": 29_000_000,
+            "digest": "sha256:10f659419f4a942f87dec1d1fb8537b7c474fc97397d3e26f49f58c7435eca91",
+          ],
+          [
+            "name": "LatentAgent-0.1.16-arm64.dmg",
+            "browser_download_url": "https://example.com/LatentAgent-0.1.16-arm64.dmg",
+            "size": 29_500_000,
+            "digest": "sha256:6bb2e260b5e0f70b6822b20a54d8a0000118a0953ef75454b3fa5167c1659613",
+          ],
+          [
+            "name": "SHA256SUMS",
+            "browser_download_url": "https://example.com/SHA256SUMS",
+          ],
+        ]
+        let pickedAgent = LatentUpdater.selectAsset(
+          from: mockAssets, for: .forSurface("agent"))!
+        precondition(pickedAgent.name == "LatentAgent-0.1.16-arm64.dmg")
+        precondition(
+          pickedAgent.sha256
+            == "6bb2e260b5e0f70b6822b20a54d8a0000118a0953ef75454b3fa5167c1659613")
+        precondition(pickedAgent.sumsURL == "https://example.com/SHA256SUMS")
+        let pickedChat = LatentUpdater.selectAsset(
+          from: mockAssets, for: .forSurface("chat"))!
+        precondition(pickedChat.name == "LatentChat-0.1.16-arm64.dmg")
         print(
-          "WebKit passed. Editing, empty selections, Writing Tools, multiple tabs, hiding, limits, DOM, click, fill, JavaScript, stale document and bridge isolation."
+          "WebKit passed. Editing, empty selections, Writing Tools, multiple tabs, hiding, limits, DOM, click, fill, JavaScript, stale document, bridge isolation and OTA updater."
         )
         exit(0)
       } catch {

@@ -11,6 +11,7 @@ const compile = Bun.spawnSync(
     "native/Browser.swift",
     "native/BrowserTabs.swift",
     "native/AgentBrowser.swift",
+    "native/Updater.swift",
     "tests/BrowserCheck.swift",
     "-o",
     "build/BrowserCheck",

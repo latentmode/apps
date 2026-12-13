@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react"
-import { Button, Input, Label, TextField } from "@heroui/react"
+import { Button, Chip, Input, Label, Spinner, Switch, TextField } from "@heroui/react"
 import { Segment } from "@heroui-pro/react/segment"
-import { ArrowLeft, Moon, PanelLeft, Sun } from "lucide-react"
+import { ArrowDownToLine, ArrowLeft, ArrowUpRight, Moon, PanelLeft, RotateCw, Sun } from "lucide-react"
 import { names, contextBudget, maxBudget, minBudget, modelKey, type Choice, type Services } from "../protocol"
-import { api, appName, IconButton } from "./shared"
+import { api, appName, formatBytes, IconButton, native, type AppUpdateState } from "./shared"
 
 type Props = {
   back: () => void
@@ -15,6 +15,7 @@ type Props = {
   setModel: (id: string) => void
   services: Services
   update: (value: Services) => void
+  appUpdate?: AppUpdateState | null
 }
 
 function parseTokens(raw: string) {
@@ -37,6 +38,7 @@ export function ModelSettings({
   setModel,
   services,
   update,
+  appUpdate,
 }: Props) {
   const [key, setKey] = useState("")
   const [modelId, setModelId] = useState(model)
@@ -271,6 +273,141 @@ export function ModelSettings({
             </p>
             {!!modelId.trim() && !remove && budget({ engine: "openrouter", model: modelId.trim() })}
           </section>
+          {appUpdate && (
+            <section className="updateSection" aria-labelledby="updates-title">
+              <div className="prefRow updateHeaderRow">
+                <div className="grow">
+                  <div className="updateTitleRow">
+                    <h2 id="updates-title">Updates</h2>
+                    <Chip size="sm" variant="soft">
+                      v{appUpdate.currentVersion}
+                    </Chip>
+                    {appUpdate.phase === "available" && appUpdate.latestVersion && (
+                      <Chip size="sm" variant="soft" color="accent">
+                        v{appUpdate.latestVersion} available
+                      </Chip>
+                    )}
+                    {appUpdate.phase === "ready" && appUpdate.latestVersion && (
+                      <Chip size="sm" variant="soft" color="success">
+                        v{appUpdate.latestVersion} ready
+                      </Chip>
+                    )}
+                    {appUpdate.phase === "upToDate" && (
+                      <Chip size="sm" variant="soft" color="success">
+                        Up to date
+                      </Chip>
+                    )}
+                  </div>
+                  <p className={appUpdate.phase === "error" ? "error updateStatus" : "sub updateStatus"}>
+                    {appUpdate.phase === "checking"
+                      ? "Checking GitHub Releases…"
+                      : appUpdate.phase === "downloading"
+                        ? `Downloading v${appUpdate.latestVersion} (${formatBytes(appUpdate.downloadedBytes)} / ${formatBytes(appUpdate.totalBytes)})`
+                        : appUpdate.phase === "installing"
+                          ? "Verifying signature and staging update…"
+                          : appUpdate.phase === "ready" && appUpdate.latestVersion
+                            ? `Signed & notarized v${appUpdate.latestVersion} staged — restart to apply.`
+                            : appUpdate.phase === "error"
+                              ? appUpdate.errorMessage || "Update failed."
+                              : appUpdate.phase === "available" && appUpdate.latestVersion
+                                ? `Signed & notarized update ready (${formatBytes(appUpdate.assetSizeBytes)}).`
+                                : "Automatic background checks via GitHub Releases."}
+                  </p>
+                </div>
+                <div className="row updateButtons">
+                  {appUpdate.releaseURL &&
+                    (appUpdate.phase === "available" || appUpdate.phase === "ready") && (
+                      <IconButton
+                        label="View release notes"
+                        onPress={() => native?.postMessage({ action: "openReleaseNotes" })}
+                      >
+                        <ArrowUpRight />
+                      </IconButton>
+                    )}
+                  {appUpdate.phase === "ready" ? (
+                    <Button
+                      size="sm"
+                      type="button"
+                      onPress={() => native?.postMessage({ action: "installUpdate" })}
+                    >
+                      <RotateCw size={14} />
+                      Restart to update
+                    </Button>
+                  ) : appUpdate.phase === "available" ||
+                    (appUpdate.phase === "error" && appUpdate.latestVersion) ? (
+                    <Button
+                      size="sm"
+                      type="button"
+                      onPress={() => native?.postMessage({ action: "installUpdate" })}
+                    >
+                      <ArrowDownToLine size={14} />
+                      Update &amp; restart
+                    </Button>
+                  ) : appUpdate.phase === "downloading" || appUpdate.phase === "installing" ? (
+                    <Button size="sm" type="button" variant="secondary" isDisabled>
+                      <Spinner size="sm" color="current" />
+                      {appUpdate.phase === "installing"
+                        ? "Verifying…"
+                        : `${Math.round(appUpdate.downloadPct)}%`}
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      type="button"
+                      variant="secondary"
+                      isDisabled={appUpdate.phase === "checking"}
+                      onPress={() => native?.postMessage({ action: "checkForUpdates" })}
+                    >
+                      {appUpdate.phase === "checking" ? (
+                        <>
+                          <Spinner size="sm" color="current" />
+                          Checking…
+                        </>
+                      ) : (
+                        "Check now"
+                      )}
+                    </Button>
+                  )}
+                </div>
+              </div>
+              {appUpdate.phase === "downloading" && (
+                <div
+                  className="updateTrack settingsTrack"
+                  role="progressbar"
+                  aria-label="Update download progress"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(appUpdate.downloadPct)}
+                >
+                  <div
+                    className="updateFill"
+                    style={{ width: `${Math.max(2, Math.min(100, appUpdate.downloadPct))}%` }}
+                  />
+                </div>
+              )}
+              <div className="prefRow updateToggleRow">
+                <div className="grow">
+                  <strong>Automatic updates</strong>
+                  <p className="sub">
+                    Automatically download and verify new versions in the background, then apply on restart or
+                    quit.
+                  </p>
+                </div>
+                <Switch
+                  aria-label="Automatic updates"
+                  size="sm"
+                  isSelected={appUpdate.autoUpdate}
+                  onChange={(enabled) =>
+                    native?.postMessage({ action: "setAutoUpdate", value: enabled ? "true" : "false" })
+                  }
+                >
+                  <Switch.Control>
+                    <Switch.Thumb />
+                  </Switch.Control>
+                </Switch>
+              </div>
+            </section>
+          )}
           {error && (
             <p className="error" role="alert">
               {error}

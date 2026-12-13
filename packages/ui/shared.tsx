@@ -4,6 +4,31 @@ import { useEffect, useState } from "react"
 import { X } from "lucide-react"
 import type { Character, Item, Story } from "../protocol"
 
+export type AppUpdatePhase =
+  "idle" | "checking" | "upToDate" | "available" | "downloading" | "installing" | "ready" | "error"
+
+export type AppUpdateState = {
+  currentVersion: string
+  latestVersion?: string | null
+  releaseNotes?: string
+  releaseURL?: string | null
+  downloadURL?: string | null
+  assetSizeBytes: number
+  phase: AppUpdatePhase
+  downloadPct: number
+  downloadedBytes: number
+  totalBytes: number
+  autoUpdate: boolean
+  errorMessage?: string | null
+}
+
+export function formatBytes(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB"
+  if (bytes >= 1024 * 1024 * 1024) return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB"
+  if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB"
+  return Math.max(1, Math.round(bytes / 1024)) + " KB"
+}
+
 declare global {
   interface Window {
     webkit?: {
@@ -13,6 +38,8 @@ declare global {
       }
     }
     latentFolder?: (path: string) => void
+    latentUpdate?: (state: AppUpdateState) => void
+    latentNotice?: (message: string) => void
   }
 }
 export const native = window.webkit?.messageHandlers?.latent

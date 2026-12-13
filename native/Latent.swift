@@ -33,6 +33,7 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
   }
   private var content: WKWebView!
   private var process: Process?
+  private lazy var updater = UpdateController(surface: surface)
   private let session: URLSession = {
     let config = URLSessionConfiguration.ephemeral
     config.connectionProxyDictionary = [:]
@@ -69,9 +70,15 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
     window.contentView = split
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
+    updater.onChange = { [weak self] state in self?.pushUpdateState(state) }
+    updater.onNotice = { [weak self] message in self?.pushNotice(message) }
+    updater.start()
     Task { await connect() }
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+  func applicationWillTerminate(_ notification: Notification) {
+    updater.applyStagedOnQuitIfNeeded()
+  }
 
   // Only hand off the credential after the localhost process proves possession of the file.
   private func authenticate() async -> String? {
@@ -166,6 +173,25 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
     decisionHandler(
       action.targetFrame?.isMainFrame == true && trusted(action.request.url) ? .allow : .cancel)
   }
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    guard webView === content, trusted(webView.url) else { return }
+    pushUpdateState(updater.state)
+  }
+  private func pushUpdateState(_ state: UpdateState) {
+    guard let content, trusted(content.url),
+      let data = try? JSONEncoder().encode(state),
+      let json = String(data: data, encoding: .utf8)
+    else { return }
+    content.callAsyncJavaScript(
+      "window.latentUpdate?.(JSON.parse(json))", arguments: ["json": json], in: nil, in: .page,
+      completionHandler: nil)
+  }
+  private func pushNotice(_ message: String) {
+    guard let content, trusted(content.url) else { return }
+    content.callAsyncJavaScript(
+      "window.latentNotice?.(message)", arguments: ["message": message], in: nil, in: .page,
+      completionHandler: nil)
+  }
   func webView(
     _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
     initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void
@@ -204,6 +230,16 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
       display(tabs[session]?.visible)
     case "theme":
       window.appearance = NSAppearance(named: data["theme"] == "dark" ? .darkAqua : .aqua)
+    case "updateState":
+      pushUpdateState(updater.state)
+    case "checkForUpdates":
+      updater.checkForUpdates(userInitiated: true)
+    case "installUpdate":
+      updater.installOrRestart()
+    case "setAutoUpdate":
+      updater.setAutoUpdate(data["value"] == "true")
+    case "openReleaseNotes":
+      updater.openReleaseNotes()
     case "browser":
       if let link = data["url"], let url = URL(string: link) {
         if Browser.allowed(url), browserTabs.add(url) == nil { NSSound.beep() }
@@ -495,6 +531,9 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
   @objc private func toggleBrowser() {
     if browser != nil { browserTabs.hide() } else { focusAddress() }
   }
+  @objc private func checkForUpdatesMenu() {
+    updater.checkForUpdates(userInitiated: true)
+  }
   @objc private func command(_ sender: NSMenuItem) {
     guard let key = sender.representedObject as? String else { return }
     window.makeFirstResponder(content)
@@ -557,6 +596,9 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
     }
     let app = menu(name)
     shortcut(app, "Settings…", ",")
+    app.addItem(
+      withTitle: "Check for Updates…", action: #selector(checkForUpdatesMenu), keyEquivalent: ""
+    ).target = self
     app.addItem(.separator())
     app.addItem(
       withTitle: "Hide " + name, action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
