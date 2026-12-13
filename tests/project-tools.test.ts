@@ -19,7 +19,7 @@ import { Runner } from "../apps/runner/runner"
 import { projectTools } from "../apps/runner/project-tools"
 import { commandMode, projectCommand, ProjectCommands } from "../apps/runner/project-command"
 import type { Access } from "../packages/protocol"
-import { compactHistory } from "../apps/runner/context"
+import { compactHistory, pruneToolResults } from "../apps/runner/context"
 import { LoopGuard, ParagraphDeduper } from "../apps/runner/loop-guard"
 
 let tmp: string
@@ -1343,4 +1343,162 @@ test("repeated browser evaluation loop triggers strategy nudge, stops cleanly, a
       expect(reply.text).toContain("Stopped after detecting a repeating check.")
     },
   )
+})
+
+test("atomic multi-edit edits_file applies all edits or rolls back cleanly, and pruneToolResults trims old batches", async () => {
+  writeFileSync(join(root, "src/multi.ts"), "const a = 1\nconst b = 2\nconst c = 3\n")
+  const tools = projectTools(root, {
+    signal: new AbortController().signal,
+    activity: () => {},
+    approve: async () => true,
+    access: "full",
+    path: process.env.PATH!,
+  })
+  const exec = async (name: string, args: Record<string, unknown>) => {
+    const r = await tools.execute({
+      id: crypto.randomUUID(),
+      type: "toolCall",
+      name,
+      arguments: args as never,
+    })
+    return { error: r.isError, text: r.content[0].type === "text" ? r.content[0].text : "" }
+  }
+  await exec("read_file", { path: "src/multi.ts" })
+  // If any edit fails, zero bytes change on disk.
+  const failed = await exec("edit_file", {
+    path: "src/multi.ts",
+    edits: [
+      { old_text: "const a = 1", new_text: "const a = 10" },
+      { old_text: "const missing = 99", new_text: "const missing = 0" },
+    ],
+  })
+  expect(failed.error).toBe(true)
+  expect(failed.text).toContain("Edit 2 of 2 failed")
+  expect(readFileSync(join(root, "src/multi.ts"), "utf8")).toBe("const a = 1\nconst b = 2\nconst c = 3\n")
+  // Valid atomic batch updates all targets in one diff.
+  const ok = await exec("edit_file", {
+    path: "src/multi.ts",
+    edits: [
+      { old_text: "const a = 1", new_text: "const a = 10" },
+      { old_text: "const c = 3", new_text: "const c = 30" },
+    ],
+  })
+  expect(ok.error).toBe(false)
+  expect(readFileSync(join(root, "src/multi.ts"), "utf8")).toBe("const a = 10\nconst b = 2\nconst c = 30\n")
+
+  // Micro-compaction prunes old tool results & screenshots while keeping recent batches intact.
+  const ctx: import("@earendil-works/pi-ai").Context = {
+    messages: [
+      { role: "user", content: "Inspect", timestamp: 0 },
+      ...Array.from({ length: 5 }, (_, i) => [
+        {
+          role: "assistant" as const,
+          api: "openai-completions" as const,
+          provider: "flint",
+          model: "fixture",
+          content: [{ type: "text" as const, text: "step " + i }],
+          stopReason: "toolUse" as const,
+          timestamp: i,
+          usage: {
+            input: 0,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+        },
+        {
+          role: "toolResult" as const,
+          toolCallId: "c" + i,
+          toolName: i === 0 ? "browser" : "read_file",
+          content:
+            i === 0
+              ? [
+                  { type: "text" as const, text: "shot\n" + "z".repeat(500) },
+                  { type: "image" as const, mimeType: "image/jpeg", data: "abc" },
+                ]
+              : [{ type: "text" as const, text: `file-${i}.ts\n` + "x".repeat(600) }],
+          isError: false,
+          timestamp: i,
+        },
+      ]).flat(),
+    ],
+  }
+  expect(pruneToolResults(ctx, 1, 2)).toBe(true)
+  const oldest = ctx.messages[2]
+  const latest = ctx.messages.at(-1)!
+  expect(oldest.role === "toolResult" && oldest.content.every((p) => p.type === "text")).toBe(true)
+  expect(
+    oldest.role === "toolResult" && oldest.content[0].type === "text" && oldest.content[0].text,
+  ).toContain("pruned for context")
+  expect(
+    latest.role === "toolResult" && latest.content[0].type === "text" && latest.content[0].text,
+  ).toContain("file-4.ts")
+})
+
+test("Flint thinking effort sends reasoning_effort, streams thinking deltas, and passes cache_salt", async () => {
+  const oldPort = process.env.FLINT_PORT
+  const db = new Library(":memory:")
+  const seen: Record<string, unknown>[] = []
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(req) {
+      if (new URL(req.url).pathname === "/v1/models") {
+        return Response.json({
+          data: [
+            { id: "qwen4", context_length: 131072, reasoning: { thinks: true, efforts: ["low", "high"] } },
+          ],
+        })
+      }
+      seen.push((await req.json()) as Record<string, unknown>)
+      const chunk1 = {
+        id: "chatcmpl-1",
+        object: "chat.completion.chunk",
+        created: 1,
+        model: "qwen4",
+        choices: [
+          { index: 0, delta: { role: "assistant", reasoning_content: "Plan step 1." }, finish_reason: null },
+        ],
+      }
+      const chunk2 = {
+        id: "chatcmpl-1",
+        object: "chat.completion.chunk",
+        created: 1,
+        model: "qwen4",
+        choices: [{ index: 0, delta: { content: "Final answer." }, finish_reason: "stop" }],
+      }
+      return new Response(
+        `data: ${JSON.stringify(chunk1)}\n\ndata: ${JSON.stringify(chunk2)}\n\ndata: [DONE]\n\n`,
+        {
+          headers: { "Content-Type": "text/event-stream" },
+        },
+      )
+    },
+  })
+  try {
+    process.env.FLINT_PORT = String(server.port)
+    const r = new Runner(db)
+    const t = await r.begin({
+      app: "agent",
+      project: r.addProject(root).id,
+      access: "full",
+      thinking: "high",
+      choice: { engine: "flint", model: "qwen4" },
+      prompt: "Analyze",
+    })
+    while (r.active.has(t.id)) await Bun.sleep(5)
+    const saved = r.read(t.id)
+    expect(seen[0].reasoning_effort).toBe("high")
+    expect(seen[0].chat_template_kwargs).toEqual({ enable_thinking: true })
+    expect(typeof seen[0].cache_salt).toBe("string")
+    expect(saved.messages.at(-1)?.thinking).toBe("Plan step 1.")
+    expect(saved.messages.at(-1)?.text).toBe("Final answer.")
+  } finally {
+    if (oldPort === undefined) delete process.env.FLINT_PORT
+    else process.env.FLINT_PORT = oldPort
+    server.stop(true)
+    db.close()
+  }
 })

@@ -62,12 +62,22 @@ const tools: Tool[] = [
   {
     name: "edit_file",
     description:
-      "After read_file, replace one exact unique old_text with new_text (or every occurrence with replace_all=true). Include context for uniqueness. An empty new_text deletes the match.",
+      "After read_file, replace one exact unique old_text with new_text (or every occurrence with replace_all=true), or apply multiple atomic replacements in one file using edits: [{old_text, new_text, replace_all?}]. Include context for uniqueness. An empty new_text deletes the match.",
     parameters: Type.Object({
       path: Type.String(),
-      old_text: Type.String(),
-      new_text: Type.String(),
+      old_text: Type.Optional(Type.String()),
+      new_text: Type.Optional(Type.String()),
       replace_all: Type.Optional(Type.Boolean()),
+      edits: Type.Optional(
+        Type.Array(
+          Type.Object({
+            old_text: Type.String(),
+            new_text: Type.String(),
+            replace_all: Type.Optional(Type.Boolean()),
+          }),
+          { minItems: 1, maxItems: 20 },
+        ),
+      ),
     }),
   },
   {
@@ -377,7 +387,7 @@ export function projectTools(
     `You are Latent Agent. "This project" is the connected folder ${JSON.stringify(basename(root))}. Use project-relative paths.`,
     session.worker === "explore"
       ? "Role: read-only subagent. Inspect relevant files with list_files (use depth or pattern for quick discovery), search_files (with optional glob or regex) and read_file. Batch independent read-only calls in parallel. Report concise evidence and exact file paths to the parent. Do not attempt any change."
-      : "Workflow: for project questions inspect files yourself. Use list_files (with optional depth or pattern) and search_files (with optional glob or regex) to locate code quickly, and batch independent read-only calls together in one turn. For coding tasks check relevant AGENTS.md conventions, read files before editing, apply focused edits with edit_file (use replace_all for file-wide renames) or write_file, run relevant tests/builds with run_command, fix failures and report verified outcomes. Never claim a check passed without running it. Stay in this project. No destructive operations, publishing or network exposure unless explicitly requested.",
+      : "Workflow: for project questions inspect files yourself. Use list_files (with optional depth or pattern) and search_files (with optional glob or regex) to locate code quickly, and batch independent read-only calls together in one turn. For coding tasks check relevant AGENTS.md conventions, read files before editing, apply focused edits with edit_file (use replace_all for file-wide renames or edits array for multiple changes in one file) or write_file, run relevant tests/builds with run_command, fix failures and report verified outcomes. Never claim a check passed without running it. Stay in this project. No destructive operations, publishing or network exposure unless explicitly requested.",
     session.commands &&
       session.worker !== "explore" &&
       "Background processes: for a dev server, watcher or preview call run_command with background=true, explicitly bind servers to 127.0.0.1, and continue working. Use manage_process to check logs or reuse an existing server. Running does not prove readiness; verify the actual endpoint before reporting success. Stop temporary checks when done. Leave a requested preview running and report its URL.",
@@ -389,7 +399,7 @@ export function projectTools(
     !session.worker &&
       "Web research: for online lookups use websearch, then webfetch to verify exact URLs and cite primary sources with Markdown links. For files copy the exact download link from a page; never guess paths. Search snippets alone are unverified. For direct EPUB or PDF links use webfetch to check the signature before calling them verified. Only save with download_file when asked. Never send private code or secrets to search or websites. Do not use commands to bypass a refusal or web restriction.",
     session.browser &&
-      "Browser pane: call browser tabs.list first (or tabs.open with url) and pass tabID on every follow-up call. Use snapshot with format interactive to discover clickable controls and exact CSS selectors, format text for readable text, or format html for live DOM source. Use console to inspect runtime JavaScript errors and warnings, screenshot for visual layout checks (vision models), press/click/fill/wait for UI testing, and evaluate for page JavaScript. Only interact with pages relevant to this task.",
+      "Browser pane: call browser tabs.list first (or tabs.open with url) and pass tabID on every follow-up call. Use snapshot with format interactive to discover clickable controls and exact CSS selectors, format text for readable text, or format html for live DOM source. Use console to inspect runtime JavaScript errors and warnings, network to inspect fetch/XHR requests (or value='errors' for failures), screenshot for visual layout checks (vision models), press/click/fill/wait for UI testing, and evaluate for page JavaScript. Only interact with pages relevant to this task.",
   ]
     .filter(Boolean)
     .join("\n")

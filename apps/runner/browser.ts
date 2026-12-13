@@ -74,6 +74,7 @@ const actions = [
   "snapshot",
   "find",
   "console",
+  "network",
   "screenshot",
   "evaluate",
   "click",
@@ -85,7 +86,7 @@ const actions = [
 export const browserTool: Tool = {
   name: "browser",
   description:
-    "Control the attached Mac WebKit pane. Call tabs.list for existing tabs or tabs.open with url. Pass the returned tabID on every other call. snapshot returns rendered text, format interactive (visible controls and headings with CSS selectors), or format html (optional selector and offset). console lists page console errors, warnings and uncaught exceptions. screenshot captures the tab for vision models. find returns matching elements with selectors and attributes. click, fill, press (value=key, optional selector), scroll and wait (selector and/or value text) interact with the page. evaluate runs script as a JS expression or async function body with return. Never access secrets, accounts or unrelated pages.",
+    "Control the attached Mac WebKit pane. Call tabs.list for existing tabs or tabs.open with url. Pass the returned tabID on every other call. snapshot returns rendered text, format interactive (visible controls and headings with CSS selectors), or format html (optional selector and offset). console lists page console errors, warnings and uncaught exceptions. network lists fetch/XHR requests (optional value='errors' or URL substring filter). screenshot captures the tab for vision models. find returns matching elements with selectors and attributes. click, fill, press (value=key, optional selector), scroll and wait (selector and/or value text) interact with the page. evaluate runs script as a JS expression or async function body with return. Never access secrets, accounts or unrelated pages.",
   parameters: Type.Object({
     action: Type.Unsafe<string>({ type: "string", enum: actions }),
     tabID: Type.Optional(Type.String()),
@@ -127,6 +128,8 @@ export async function browserAction(args: Record<string, unknown>, call: Browser
   if (action === "fill") command.value = field(args.value, 4000, "value", true)
   if (action === "press") command.value = field(args.value, 64, "key value")
   if (action === "wait" && args.value !== undefined) command.value = field(args.value, 500, "text value")
+  if (action === "network" && args.value !== undefined)
+    command.value = field(args.value, 200, "network filter")
   if (
     ["find", "click", "fill", "scroll"].includes(action) ||
     (["snapshot", "press", "wait"].includes(action) && args.selector !== undefined)
@@ -149,7 +152,9 @@ export async function browserAction(args: Record<string, unknown>, call: Browser
     command.documentID = field(meta.documentID, 80, "current document ID")
     target = field(meta.url, 2048, "current page URL")
   }
-  const mutation = !["tabs.list", "snapshot", "find", "wait", "console", "screenshot"].includes(action)
+  const mutation = !["tabs.list", "snapshot", "find", "wait", "console", "network", "screenshot"].includes(
+    action,
+  )
   await authorize(
     action === "evaluate" ? "Run JavaScript in this tab?" : "Allow browser " + action + "?",
     [target, command.url, command.selector, command.value, command.script].filter(Boolean).join("\n\n") ||

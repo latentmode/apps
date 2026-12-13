@@ -80,6 +80,13 @@ Audited the full Latent Agent harness (built-in runner, file/edit/search tools, 
 - **Local Flint agent sampling & browser prompt trailer.** Tuned local Flint agent tool runs to `temperature: 0.4`, `repetition_penalty: 1.05`, and `presence_penalty: 0.2` (escalating to `0.55` / `0.4` after a loop strike) and replaced the unconditional `"Continue the current request."` browser result trailer with loop-aware guidance.
 - **Loopback `NO_PROXY` preservation (`native/Latent.swift`).** Ensures `LatentRunner` always includes `127.0.0.1,localhost,::1` in `NO_PROXY` so local Flint discovery works even when launched from a proxied environment.
 
+## Thinking effort, browser network diagnostics, micro-compaction and multi-edit in 0.1.13
+
+- **Flint thinking effort & `cache_salt` (`packages/protocol`, `providers.ts`, `runner.ts`, `Conversation.tsx`).** Reads `reasoning.thinks` and `reasoning.efforts` from Flint `/v1/models`, adds an Off / Low / High / Extra high selector in the composer, streams `reasoning_content` (`thinking_delta`) incrementally over poll cursors into a collapsible **Thought** block, auto-escalates local Flint to `low` thinking on a `LoopGuard` strike 1 recovery pass, and sends a per-thread/worker `cache_salt` to isolate prefix caches.
+- **Browser network capture & auto-error hints (`native/Browser.swift`, `AgentBrowser.swift`, `browser.ts`).** Wraps `fetch` and `XMLHttpRequest` inside the existing document-start diagnostics script (with sensitive query parameters redacted and zero message handlers), adds read-only `browser({ action: "network", value? })` inspection, and appends a 1-line hint to `click`/`fill`/`press` results whenever new console or network errors occur.
+- **Micro-compaction (`context.ts`, `providers.ts`).** On large-window sessions (`limit >= 65536`), prunes stale tool outputs and screenshots older than the last 3 batches into 1-line stubs once context reaches 55% of budget, avoiding expensive full-history LLM summarization passes while preserving recent working state.
+- **Atomic multi-edit `edit_file` (`project-edit.ts`, `project-tools.ts`).** Supports `edits: [{ old_text, new_text, replace_all? }]` (up to 20 replacements) validated sequentially and applied atomically as a single unified diff.
+
 ## Priorities for the next iteration
 
 1. **Measure the quality of edits across providers.** Run the same isolated fixtures for Codex, Claude Code and Antigravity. Include a multi-file fix, an interrupted follow-up and a denied edit. Verify tests, unexpected files, missed instructions and permission behavior independently. Record the actual model, time to first visible text, first tool action and completion. Compare medians and slow runs across repetitions.

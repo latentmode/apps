@@ -147,12 +147,34 @@ extension Browser {
       if op == "console" {
         let body = """
           const list = window[Symbol.for('latent.diagnostics')] || [];
+          const state = window[Symbol.for('latent.diagState')];
+          if (state) state.seenErr = state.errSeq;
           if (!list.length) return 'No console errors or warnings recorded on this page.';
           return list.map((e, i) => `${i + 1}. [${e.level}] ${e.text}`).join('\\n').slice(-5200);
           """
         guard
           let report = try await page.callAsyncJavaScript(
             body, arguments: [:], in: nil, contentWorld: .page) as? String
+        else { throw PaneError.invalid }
+        return report
+      }
+      if op == "network" {
+        let body = """
+          const list = window[Symbol.for('latent.network')] || [];
+          const state = window[Symbol.for('latent.diagState')];
+          if (state) state.seenNetErr = state.netErrSeq;
+          const q = (filter || '').trim().toLowerCase();
+          const rows = q === 'errors'
+            ? list.filter((r) => !r.ok)
+            : q
+              ? list.filter((r) => (r.url + ' ' + r.method + ' ' + r.status).toLowerCase().includes(q))
+              : list;
+          if (!rows.length) return q ? 'No matching network requests recorded on this page.' : 'No network requests recorded on this page.';
+          return rows.map((r, i) => `${i + 1}. [${r.kind} ${r.status || 'ERR'} ${r.ms}ms] ${r.method} ${r.url}${r.error ? ' — ' + r.error : ''}`).join('\\n').slice(-5200);
+          """
+        guard
+          let report = try await page.callAsyncJavaScript(
+            body, arguments: ["filter": args["value"] ?? ""], in: nil, contentWorld: .page) as? String
         else { throw PaneError.invalid }
         return report
       }
@@ -345,6 +367,24 @@ extension Browser {
             "format": args["format"] ?? "text", "offset": args["offset"] ?? "0",
           ], in: nil, contentWorld: .defaultClient) as? String
       else { throw PaneError.invalid }
+      if ["click", "fill", "press"].contains(op) {
+        let hintBody = """
+          await Promise.resolve();
+          const s = window[Symbol.for('latent.diagState')];
+          if (!s) return '';
+          const notes = [];
+          const newErr = s.errSeq - s.seenErr;
+          const newNet = s.netErrSeq - s.seenNetErr;
+          if (newErr > 0) notes.push(newErr + ' new console error' + (newErr === 1 ? '' : 's') + ' — call browser console');
+          if (newNet > 0) notes.push(newNet + ' failed network request' + (newNet === 1 ? '' : 's') + ' — call browser network');
+          return notes.length ? '\\n[Note: ' + notes.join('; ') + ']' : '';
+          """
+        if let hint = try? await page.callAsyncJavaScript(hintBody, arguments: [:], in: nil, contentWorld: .page) as? String,
+          !hint.isEmpty
+        {
+          return result + hint
+        }
+      }
       return result
     }
     for _ in 0..<200 {

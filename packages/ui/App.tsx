@@ -35,6 +35,7 @@ import {
   type Choice,
   type Send,
   type Access,
+  type ThinkingEffort,
 } from "../protocol"
 import { Conversation, type ConversationProps } from "./Conversation"
 
@@ -195,13 +196,15 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
       if (document.hidden || checking) return
       checking = true
       try {
-        const { flint, windows, budgets } = await api<Services>("models", { localOnly: true })
+        const { flint, windows, budgets, reasoning } = await api<Services>("models", { localOnly: true })
         if (
           !disposed &&
-          JSON.stringify([flint, windows, budgets]) !==
-            JSON.stringify([services.flint, services.windows, services.budgets])
+          JSON.stringify([flint, windows, budgets, reasoning]) !==
+            JSON.stringify([services.flint, services.windows, services.budgets, services.reasoning])
         )
-          configure((current) => (current === services ? { ...current, flint, windows, budgets } : current))
+          configure((current) =>
+            current === services ? { ...current, flint, windows, budgets, reasoning } : current,
+          )
       } catch {
         // Preserve the last known list while the runner reconnects.
       } finally {
@@ -412,6 +415,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
     shareProject?: boolean,
     images?: string[],
     files?: Send["files"],
+    thinking?: ThinkingEffort,
   ) {
     const data: Send = {
       images,
@@ -422,6 +426,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
       prompt,
       choice,
       access,
+      thinking,
       shareProject,
       thread: thread?.id,
       character: character?.id,

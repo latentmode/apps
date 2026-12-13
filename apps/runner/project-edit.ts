@@ -92,6 +92,52 @@ function closestHint(before: string, oldText: string) {
   return `\nClosest text near line ${best + 1}:\n${excerpt}`
 }
 
+function applySingleReplacement(current: string, args: Record<string, unknown>, crlf: boolean) {
+  if (typeof args.old_text !== "string" || !args.old_text || typeof args.new_text !== "string")
+    throw new ToolError("Provide a nonempty old_text and the new_text.")
+  if (args.replace_all !== undefined && typeof args.replace_all !== "boolean")
+    throw new ToolError("replace_all must be true or false.")
+  const replaceAll = args.replace_all === true
+  const normalize = (text: string) => (crlf ? text.replace(/\r?\n/g, "\r\n") : text)
+  const match = normalize(args.old_text)
+  const replacement = normalize(args.new_text)
+  const index = current.indexOf(match)
+  if (index >= 0) {
+    if (replaceAll) return current.split(match).join(replacement)
+    const second = current.indexOf(match, index + 1)
+    if (second >= 0) {
+      const lines = [lineOf(current, index), lineOf(current, second)]
+      let pos = second
+      let count = 2
+      while ((pos = current.indexOf(match, pos + 1)) >= 0) {
+        count++
+        if (lines.length < 6) lines.push(lineOf(current, pos))
+      }
+      throw new ToolError(
+        `Multiple matches (${count} occurrences at lines ${lines.join(", ")}${count > lines.length ? ", …" : ""}). Include surrounding lines for a unique edit, or set replace_all: true.`,
+      )
+    }
+    return current.slice(0, index) + replacement + current.slice(index + match.length)
+  }
+  const trimmed = matchTrimmedLines(current, match)
+  if (!trimmed.length)
+    throw new ToolError(
+      "Text not found. Read the current file and match the exact text." + closestHint(current, args.old_text),
+    )
+  if (!replaceAll && trimmed.length > 1) {
+    const lines = trimmed.slice(0, 6).map((h) => h.line)
+    throw new ToolError(
+      `Multiple matches (${trimmed.length} occurrences at lines ${lines.join(", ")}${trimmed.length > 6 ? ", …" : ""}). Include surrounding lines for a unique edit, or set replace_all: true.`,
+    )
+  }
+  let out = current
+  for (let i = trimmed.length - 1; i >= 0; i--) {
+    const hit = trimmed[i]
+    out = out.slice(0, hit.start) + replacement + out.slice(hit.end)
+  }
+  return out
+}
+
 export function editPlan(path: string, original: string | undefined, args: Record<string, unknown>) {
   const creating = original === undefined
   const before = original ?? ""
@@ -100,53 +146,28 @@ export function editPlan(path: string, original: string | undefined, args: Recor
     if (typeof args.content !== "string") throw new ToolError("Provide the complete content of the new file.")
     after = args.content
   } else {
-    if (typeof args.old_text !== "string" || !args.old_text || typeof args.new_text !== "string")
-      throw new ToolError("Provide a nonempty old_text and the new_text.")
-    if (args.replace_all !== undefined && typeof args.replace_all !== "boolean")
-      throw new ToolError("replace_all must be true or false.")
-    const replaceAll = args.replace_all === true
-    const normalize = (text: string) => (before.includes("\r\n") ? text.replace(/\r?\n/g, "\r\n") : text)
-    const match = normalize(args.old_text)
-    const replacement = normalize(args.new_text)
-    const index = before.indexOf(match)
-    if (index >= 0) {
-      if (replaceAll) {
-        after = before.split(match).join(replacement)
-      } else {
-        const second = before.indexOf(match, index + 1)
-        if (second >= 0) {
-          const lines = [lineOf(before, index), lineOf(before, second)]
-          let pos = second
-          let count = 2
-          while ((pos = before.indexOf(match, pos + 1)) >= 0) {
-            count++
-            if (lines.length < 6) lines.push(lineOf(before, pos))
-          }
-          throw new ToolError(
-            `Multiple matches (${count} occurrences at lines ${lines.join(", ")}${count > lines.length ? ", …" : ""}). Include surrounding lines for a unique edit, or set replace_all: true.`,
-          )
+    const crlf = before.includes("\r\n")
+    if (args.edits !== undefined) {
+      if (
+        !Array.isArray(args.edits) ||
+        !args.edits.length ||
+        args.edits.length > 20 ||
+        args.edits.some((item) => !item || typeof item !== "object" || Array.isArray(item))
+      )
+        throw new ToolError("Provide 1 to 20 edit objects in edits.")
+      let current = before
+      for (let i = 0; i < args.edits.length; i++) {
+        try {
+          current = applySingleReplacement(current, args.edits[i] as Record<string, unknown>, crlf)
+        } catch (err) {
+          if (err instanceof ToolError)
+            throw new ToolError(`Edit ${i + 1} of ${args.edits.length} failed: ${err.message}`)
+          throw err
         }
-        after = before.slice(0, index) + replacement + before.slice(index + match.length)
       }
+      after = current
     } else {
-      const trimmed = matchTrimmedLines(before, match)
-      if (!trimmed.length)
-        throw new ToolError(
-          "Text not found. Read the current file and match the exact text." +
-            closestHint(before, args.old_text),
-        )
-      if (!replaceAll && trimmed.length > 1) {
-        const lines = trimmed.slice(0, 6).map((h) => h.line)
-        throw new ToolError(
-          `Multiple matches (${trimmed.length} occurrences at lines ${lines.join(", ")}${trimmed.length > 6 ? ", …" : ""}). Include surrounding lines for a unique edit, or set replace_all: true.`,
-        )
-      }
-      let out = before
-      for (let i = trimmed.length - 1; i >= 0; i--) {
-        const hit = trimmed[i]
-        out = out.slice(0, hit.start) + replacement + out.slice(hit.end)
-      }
-      after = out
+      after = applySingleReplacement(before, args, crlf)
     }
     if (before === after) throw new ToolError("No change. The requested text is already present.")
   }

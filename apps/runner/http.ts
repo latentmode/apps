@@ -2,7 +2,7 @@ import { join } from "node:path"
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto"
 import { HOST } from "../../packages/protocol"
 import { Runner, providerStatus, setKey } from "./runner"
-import { localModels, modelWindows } from "./providers"
+import { localModels, modelReasoning, modelWindows } from "./providers"
 
 function equal(x: string, y: string) {
   const a = Buffer.from(x),
@@ -81,7 +81,10 @@ export function serve(runner: Runner, token: string, dist: string, port: number)
             })
           case "/api/models": {
             const flint = data?.localOnly === true ? await localModels(true) : undefined
-            const providers = flint ? { flint, windows: modelWindows(flint) } : await providerStatus()
+            const reasoning = flint ? modelReasoning(flint) : undefined
+            const providers = flint
+              ? { flint, windows: modelWindows(flint), ...(reasoning ? { reasoning } : {}) }
+              : await providerStatus()
             return json({ ...providers, budgets: runner.db.budgets() })
           }
           case "/api/model-budgets":

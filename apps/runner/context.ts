@@ -89,6 +89,46 @@ function excerpts(lines: string[], max: number) {
   return lines.map((s) => clip(s, size)).join("\n\n")
 }
 
+// Prune older tool outputs before resorting to full LLM summarization,
+// keeping the most recent tool batches intact for active work.
+export function pruneToolResults(context: Context, start: number, keepRecentBatches = 3) {
+  const assistantIndices: number[] = []
+  for (let i = start; i < context.messages.length; i++) {
+    if (context.messages[i].role === "assistant") assistantIndices.push(i)
+  }
+  if (assistantIndices.length <= keepRecentBatches) return false
+  const keepFrom = assistantIndices[assistantIndices.length - keepRecentBatches]
+  let pruned = false
+  for (let i = start; i < keepFrom; i++) {
+    const msg = context.messages[i]
+    if (msg.role !== "toolResult") continue
+    let changed = false
+    const nextContent = msg.content.map((part) => {
+      if (part.type === "image") {
+        changed = true
+        return {
+          type: "text" as const,
+          text: `[Earlier ${msg.toolName} screenshot pruned for context — capture again if needed]`,
+        }
+      }
+      if (part.type === "text" && part.text.length > 360 && !part.text.startsWith("[Earlier ")) {
+        const firstLine = clip(part.text.split("\n", 1)[0].trim(), 120)
+        changed = true
+        return {
+          type: "text" as const,
+          text: `[Earlier ${msg.toolName} result (${firstLine}) pruned for context — re-run if needed]`,
+        }
+      }
+      return part
+    })
+    if (changed) {
+      msg.content = nextContent
+      pruned = true
+    }
+  }
+  return pruned
+}
+
 // Keep the assistant call and every matching result, even when a single
 // parallel batch returns more data than fits in the input window.
 export function fitResults(context: Context, start: number, limit: number) {

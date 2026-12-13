@@ -16,14 +16,31 @@ import WebKit
   private var observation: NSKeyValueObservation?
   private var titles: NSKeyValueObservation?
 
-  // Capture runtime console errors, warnings and uncaught exceptions in-page
-  // without adding any WKScriptMessageHandler or touching runner credentials.
+  // Capture runtime console errors, warnings, uncaught exceptions and fetch/XHR
+  // requests in-page without adding any WKScriptMessageHandler or touching credentials.
   private static let diagnosticsScript = """
     (() => {
-      const key = Symbol.for('latent.diagnostics');
-      if (window[key]) return;
+      const cKey = Symbol.for('latent.diagnostics');
+      const nKey = Symbol.for('latent.network');
+      const sKey = Symbol.for('latent.diagState');
+      if (window[cKey]) return;
       const entries = [];
-      const push = (level, parts) => {
+      const requests = [];
+      const state = { errSeq: 0, netErrSeq: 0, seenErr: 0, seenNetErr: 0 };
+      const cleanUrl = (raw) => {
+        try {
+          const u = new URL(String(raw), location.href);
+          u.username = '';
+          u.password = '';
+          for (const k of Array.from(u.searchParams.keys())) {
+            if (/token|key|secret|password|auth|sig|cookie/i.test(k)) u.searchParams.set(k, '[redacted]');
+          }
+          return u.href.slice(0, 260);
+        } catch {
+          return String(raw || '').slice(0, 260);
+        }
+      };
+      const pushConsole = (level, parts) => {
         try {
           const text = parts.map((p) => {
             if (p instanceof Error) return p.stack || p.message || String(p);
@@ -32,25 +49,74 @@ import WebKit
           }).join(' ').slice(0, 600);
           entries.push({ level, text });
           if (entries.length > 60) entries.shift();
+          if (level !== 'warn') state.errSeq++;
         } catch {}
       };
-      Object.defineProperty(window, key, { value: entries, enumerable: false, configurable: false });
+      const pushNet = (item) => {
+        try {
+          requests.push(item);
+          if (requests.length > 60) requests.shift();
+          if (!item.ok) state.netErrSeq++;
+        } catch {}
+      };
+      Object.defineProperty(window, cKey, { value: entries, enumerable: false, configurable: false });
+      Object.defineProperty(window, nKey, { value: requests, enumerable: false, configurable: false });
+      Object.defineProperty(window, sKey, { value: state, enumerable: false, configurable: false });
       for (const level of ['error', 'warn']) {
         const orig = console[level];
         if (typeof orig === 'function') {
           console[level] = function(...args) {
-            push(level, args);
+            pushConsole(level, args);
             return orig.apply(this, args);
           };
         }
       }
       window.addEventListener('error', (e) => {
         const loc = e.filename ? ` (${e.filename}:${e.lineno || 0})` : '';
-        push('uncaught', [e.error || e.message || 'Script error', loc]);
+        pushConsole('uncaught', [e.error || e.message || 'Script error', loc]);
       });
       window.addEventListener('unhandledrejection', (e) => {
-        push('rejection', [e.reason || 'Unhandled promise rejection']);
+        pushConsole('rejection', [e.reason || 'Unhandled promise rejection']);
       });
+      if (typeof window.fetch === 'function') {
+        const origFetch = window.fetch.bind(window);
+        window.fetch = function(input, init) {
+          const started = performance.now();
+          const method = ((init && init.method) || (input && typeof input === 'object' && input.method) || 'GET').toUpperCase();
+          const url = cleanUrl(typeof input === 'string' ? input : (input && input.url) || input);
+          return origFetch(input, init).then(
+            (res) => {
+              pushNet({ kind: 'fetch', method, url, status: res.status, ok: res.ok, ms: Math.round(performance.now() - started) });
+              return res;
+            },
+            (err) => {
+              pushNet({ kind: 'fetch', method, url, status: 0, ok: false, ms: Math.round(performance.now() - started), error: String(err && err.message || err || 'Network error').slice(0, 140) });
+              throw err;
+            }
+          );
+        };
+      }
+      if (typeof XMLHttpRequest === 'function' && XMLHttpRequest.prototype) {
+        const origOpen = XMLHttpRequest.prototype.open;
+        const origSend = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.open = function(method, url) {
+          this.__latentReq = { method: String(method || 'GET').toUpperCase(), url: cleanUrl(url) };
+          return origOpen.apply(this, arguments);
+        };
+        XMLHttpRequest.prototype.send = function() {
+          const meta = this.__latentReq || { method: 'GET', url: '' };
+          const started = performance.now();
+          const record = (failed) => {
+            const status = Number(this.status || 0);
+            const ok = !failed && status >= 200 && status < 400;
+            pushNet({ kind: 'xhr', method: meta.method, url: meta.url, status, ok, ms: Math.round(performance.now() - started), error: failed ? 'XHR error' : undefined });
+          };
+          this.addEventListener('load', () => record(false), { once: true });
+          this.addEventListener('error', () => record(true), { once: true });
+          this.addEventListener('timeout', () => record(true), { once: true });
+          return origSend.apply(this, arguments);
+        };
+      }
     })();
     """
 

@@ -262,6 +262,8 @@ test("browser evaluation checks its document, exposes the exact script for conse
   )
   expect(calls.at(-1)).toMatchObject({ action: "snapshot", format: "interactive" })
   expect(await browserAction({ action: "console", tabID: "t1" }, run, allow)).toBe("Title")
+  expect(await browserAction({ action: "network", tabID: "t1", value: "errors" }, run, allow)).toBe("Title")
+  expect(calls.at(-1)).toMatchObject({ action: "network", value: "errors" })
   expect(await browserAction({ action: "press", tabID: "t1", value: "Enter" }, run, allow)).toBe("Title")
   expect(await browserAction({ action: "wait", tabID: "t1", value: "Ready" }, run, allow)).toBe("Title")
   await expect(browserAction({ action: "wait", tabID: "t1" }, run, allow)).rejects.toThrow("selector or text")

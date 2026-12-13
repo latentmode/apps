@@ -11,6 +11,7 @@ import type {
   Line,
   Services,
   Story,
+  ThinkingEffort,
   Thread,
   ToolDetail,
 } from "../../packages/protocol"
@@ -24,6 +25,7 @@ import {
   fitResults,
   historySize,
   projectMemory,
+  pruneToolResults,
   threshold,
   toolProgress,
   turnText,
@@ -67,9 +69,14 @@ export function flint() {
 }
 const windows = new Map<string, number>()
 const nonVisual = new Set<string>()
+const reasoningMap = new Map<string, string[]>()
 export const textOnly = (id: string) => nonVisual.has(id)
 export function modelWindows(ids: string[]) {
   return Object.fromEntries(ids.filter((id) => windows.has(id)).map((id) => [id, windows.get(id)!]))
+}
+export function modelReasoning(ids: string[]) {
+  const entries = ids.filter((id) => reasoningMap.has(id)).map((id) => [id, reasoningMap.get(id)!])
+  return entries.length ? Object.fromEntries(entries) : undefined
 }
 export async function localSummary(preferred?: string): Promise<SummaryTarget | undefined> {
   const models = await localModels()
@@ -104,13 +111,21 @@ async function readModels({ url, key }: ReturnType<typeof flint>) {
         max_model_len?: number
         vision?: boolean
         input_modalities?: string[]
+        reasoning?: { thinks?: boolean; efforts?: string[]; default?: string }
       }[]
     }
     windows.clear()
     nonVisual.clear()
+    reasoningMap.clear()
     for (const m of body.data) {
       if (m.vision === false || (Array.isArray(m.input_modalities) && !m.input_modalities.includes("image")))
         nonVisual.add(m.id)
+      if (m.reasoning?.thinks && Array.isArray(m.reasoning.efforts)) {
+        const efforts = m.reasoning.efforts.filter(
+          (e): e is string => typeof e === "string" && ["low", "high", "xhigh"].includes(e),
+        )
+        if (efforts.length) reasoningMap.set(m.id, efforts)
+      }
       const limit = Math.min(
         ...[m.context_length, m.max_model_len].filter(
           (n): n is number => !!n && Number.isSafeInteger(n) && n > 0,
@@ -129,9 +144,11 @@ async function readModels({ url, key }: ReturnType<typeof flint>) {
 }
 export async function services(routerSaved: boolean): Promise<Services> {
   const flint = await localModels()
+  const reasoning = modelReasoning(flint)
   return {
     flint,
     windows: modelWindows(flint),
+    ...(reasoning ? { reasoning } : {}),
     router: routerSaved || !!process.env.OPENROUTER_API_KEY,
     agents: Object.fromEntries(["codex", "claude", "agy"].map((e) => [e, !!binary(e as Engine)])),
   }
@@ -153,9 +170,11 @@ export interface Run {
   cwd?: string
   excerpt?: string
   access?: Access
+  thinkingEffort?: ThinkingEffort
   approve: (title: string, detail: string) => Promise<boolean>
   signal: AbortSignal
   text: (delta: string) => void
+  thinking?: (delta: string) => void
   fallback?: (requested: string, used: string) => void
   activity: (text: string, detail?: ToolDetail) => void
 }
@@ -366,6 +385,14 @@ export async function run(request: Run, cast: Character[] = []) {
   const { stream } = await import("@earendil-works/pi-ai/api/openai-completions")
   const loopGuard = project ? new LoopGuard() : undefined
   const deduper = project ? new ParagraphDeduper() : undefined
+  const supportedEfforts = local ? reasoningMap.get(id) : undefined
+  const requestedEffort =
+    local &&
+    request.thinkingEffort &&
+    request.thinkingEffort !== "off" &&
+    supportedEfforts?.includes(request.thinkingEffort)
+      ? request.thinkingEffort
+      : undefined
   const baseTemperature =
     local && project
       ? 0.4
@@ -376,6 +403,10 @@ export async function run(request: Run, cast: Character[] = []) {
           : 0.7
   const generate = (maxTokens: number) => {
     const recovered = (loopGuard?.strikeCount ?? 0) > 0
+    const activeEffort =
+      requestedEffort ??
+      (recovered && local && project && supportedEfforts?.includes("low") ? "low" : undefined)
+    const salt = local && project ? (request.worker ? "w:" + thread.id : "t:" + thread.id) : undefined
     return stream(model, normalizeContext(context), {
       apiKey,
       signal,
@@ -391,8 +422,10 @@ export async function run(request: Run, cast: Character[] = []) {
                   presence_penalty: recovered ? 0.4 : 0.2,
                 }
               : {}),
+            ...(salt ? { cache_salt: salt } : {}),
+            ...(activeEffort ? { reasoning_effort: activeEffort } : {}),
             priority: request.worker ? "normal" : "foreground",
-            chat_template_kwargs: { enable_thinking: false },
+            chat_template_kwargs: { enable_thinking: !!activeEffort },
           }
         : undefined,
       fetch: ((input: RequestInfo | URL, init?: RequestInit) =>
@@ -423,6 +456,7 @@ export async function run(request: Run, cast: Character[] = []) {
       let streamError: string | undefined
       for await (const ev of generate(Math.min(model.maxTokens, available))) {
         if (ev.type === "done") reply = ev.message
+        if (ev.type === "thinking_delta" && ev.delta) request.thinking?.(ev.delta)
         if (ev.type === "text_delta" && ev.delta) {
           if (roundText) roundText.push(ev.delta)
           else emitDelta(ev.delta)
@@ -515,11 +549,20 @@ export async function run(request: Run, cast: Character[] = []) {
       }
       i++
     }
-    const used = Math.max(
+    let used = Math.max(
       contextSize(context),
       (reply.usage?.totalTokens || 0) + estimate(JSON.stringify(context.messages.slice(batchStart + 1))),
     )
     const firstTool = context.messages.indexOf(current) + 1
+    if (
+      limit >= 65536 &&
+      used >= Math.floor(limit * 0.55) &&
+      batchStart > firstTool &&
+      pruneToolResults(context, firstTool, 3)
+    ) {
+      project.forgetLookups()
+      used = contextSize(context)
+    }
     if (used >= threshold(limit) && (batchStart > firstTool || end > (thread.checkpoint?.through ?? 0))) {
       const progress = toolProgress(context.messages.slice(firstTool, batchStart))
       const work = progress

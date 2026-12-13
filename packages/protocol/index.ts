@@ -14,9 +14,15 @@ export const names: Record<Engine, string> = {
 }
 export const accessModes = ["full", "auto", "ask"] as const
 export type Access = (typeof accessModes)[number]
+export const thinkingEfforts = ["off", "low", "high", "xhigh"] as const
+export type ThinkingEffort = (typeof thinkingEfforts)[number]
 export type Approval = { id: string; title: string; detail: string }
 export type Choice = { engine: Engine; model: string }
-export type ModelLimits = { windows?: Record<string, number>; budgets?: Record<string, number> }
+export type ModelLimits = {
+  windows?: Record<string, number>
+  budgets?: Record<string, number>
+  reasoning?: Record<string, string[]>
+}
 export type Services = ModelLimits & {
   flint: string[]
   router: boolean
@@ -106,6 +112,7 @@ export type Line = {
   writing?: Writing
   role: "user" | "assistant"
   text: string
+  thinking?: string
   badge?: string
   activity?: (string | ToolStep)[]
   working?: string[]
@@ -132,6 +139,7 @@ export type ReplyCursor = {
   updated?: number
   turn?: string
   offset?: number
+  thinkingOffset?: number
   checkpoint?: number
 }
 export type ReplyUpdate = {
@@ -152,6 +160,7 @@ export function cursor(t: Thread): ReplyCursor {
         updated: t.updated,
         turn: last.turn,
         offset: last.text.length,
+        thinkingOffset: last.thinking?.length ?? 0,
         checkpoint: t.checkpoint?.count,
       }
     : { id: t.id }
@@ -162,7 +171,9 @@ export function mergeReply(t: Thread, result: ReplyUpdate | Thread): Thread {
   if (t.id !== result.id || !last.turn || last.turn !== result.line.turn)
     throw Error("Reply changed. Reload this task.")
   if (result.updated <= t.updated) return t
-  const tail = { ...result.line, text: last.text + result.line.text }
+  const thinking =
+    last.thinking || result.line.thinking ? (last.thinking ?? "") + (result.line.thinking ?? "") : undefined
+  const tail = { ...result.line, text: last.text + result.line.text, ...(thinking ? { thinking } : {}) }
   return {
     ...t,
     updated: result.updated,
@@ -187,6 +198,7 @@ export type Send = {
   choice: Choice
   prompt: string
   access?: Access
+  thinking?: ThinkingEffort
   shareProject?: boolean
   excerpt?: string
   fork?: number

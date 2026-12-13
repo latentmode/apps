@@ -233,6 +233,17 @@
 .agent .log li + li {
   margin-top: 3px;
 }
+.thinking pre {
+  border-left: 1px solid var(--stroke);
+  padding: 2px 0 2px 12px;
+  margin: 4px 0 6px 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  color: var(--ghost);
+  max-height: min(32vh, 260px);
+  overflow: auto;
+}
 .subagents {
   font-size: 12px;
   line-height: 1.8;

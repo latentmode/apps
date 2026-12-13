@@ -1,6 +1,7 @@
 import { proposedText, validateWriting } from "../../packages/protocol/manuscript"
 import {
   accessModes,
+  thinkingEfforts,
   type Approval,
   type ReplyCursor,
   type ReplyUpdate,
@@ -171,20 +172,35 @@ export class Runner {
   read(id: string) {
     return this.withApproval(this.live.get(id) ?? this.item(id, "thread"))
   }
-  poll({ id, turn, offset, updated, checkpoint, browser }: ReplyCursor): Thread | ReplyUpdate | null {
+  poll({
+    id,
+    turn,
+    offset,
+    thinkingOffset = 0,
+    updated,
+    checkpoint,
+    browser,
+  }: ReplyCursor): Thread | ReplyUpdate | null {
     const t = this.live.get(id) ?? this.item(id, "thread")
     const tail = t.messages.at(-1)
+    const thinkingLength = tail?.thinking?.length ?? 0
     if (
       !turn ||
       turn !== tail?.turn ||
       typeof offset !== "number" ||
       !Number.isSafeInteger(offset) ||
       offset < 0 ||
-      offset > tail.text.length
+      offset > tail.text.length ||
+      typeof thinkingOffset !== "number" ||
+      !Number.isSafeInteger(thinkingOffset) ||
+      thinkingOffset < 0 ||
+      thinkingOffset > thinkingLength
     )
       return this.withApproval(t)
     const command = this.browser.claim(id, browser)
-    if (!command && updated === t.updated && offset === tail.text.length) return null
+    if (!command && updated === t.updated && offset === tail.text.length && thinkingOffset === thinkingLength)
+      return null
+    const thinkingDelta = tail.thinking ? tail.thinking.slice(thinkingOffset) : undefined
     return {
       kind: "update",
       command,
@@ -193,7 +209,11 @@ export class Runner {
       checkpoint: t.checkpoint?.count !== checkpoint ? t.checkpoint : undefined,
       meter: t.meter,
       approval: this.pending.get(id)?.request,
-      line: { ...tail, text: tail.text.slice(offset) },
+      line: {
+        ...tail,
+        text: tail.text.slice(offset),
+        ...(tail.thinking !== undefined ? { thinking: thinkingDelta } : {}),
+      },
     }
   }
   decide(id: string, requestId: string, allow: boolean) {
@@ -317,6 +337,8 @@ export class Runner {
       !(app === "agent" && choice.engine === "openrouter" && b.shareProject === true)
     )
       throw Error("Only enable project sharing for OpenRouter in Agent.")
+    if (b.thinking !== undefined && !thinkingEfforts.includes(b.thinking))
+      throw Error("Invalid thinking effort.")
     const tools = app === "agent" && (choice.engine !== "openrouter" || b.shareProject === true)
     if (tools ? !access || !accessModes.includes(access) : access !== undefined)
       throw Error("Choose an access mode in Latent Agent. Reload older windows first.")
@@ -478,10 +500,16 @@ export class Runner {
         character,
         signal: controller.signal,
         access,
+        thinkingEffort: b.thinking,
         approve: (title, detail) =>
           access === "full" ? Promise.resolve(true) : this.ask(thread, controller.signal, title, detail),
         text: (part) => {
           line.text += part
+          checkpoint()
+        },
+        thinking: (part) => {
+          if ((line.thinking?.length ?? 0) >= 24000) return
+          line.thinking = ((line.thinking ?? "") + part).slice(0, 24000)
           checkpoint()
         },
         working: (tasks) => {

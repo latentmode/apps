@@ -1,6 +1,6 @@
 import type { Writing } from "../protocol/manuscript"
 import { useRef, useState, useEffect, lazy, Suspense, type ReactNode } from "react"
-import { Button, Tooltip } from "@heroui/react"
+import { Button, Dropdown, Tooltip } from "@heroui/react"
 import { ChatConversation } from "@heroui-pro/react/chat-conversation"
 import { ChatMessage } from "@heroui-pro/react/chat-message"
 import { ChatMessageActions } from "@heroui-pro/react/chat-message-actions"
@@ -27,6 +27,7 @@ import {
   TerminalSquare,
   Cpu,
   Network,
+  Brain,
   Check,
   Copy,
 } from "lucide-react"
@@ -38,7 +39,9 @@ import {
   type Project,
   type Character,
   type Access,
+  type ThinkingEffort,
   accessModes,
+  thinkingEfforts,
   maxImages,
   maxFiles,
   textLimit,
@@ -219,6 +222,15 @@ export function Bubble({
   return (
     <ChatMessage.Assistant className="assistant">
       <ChatMessage.Body className="responseBody">
+        {!!line.thinking && (
+          <details className="log thinking">
+            <summary>
+              <ChevronRight size={13} aria-hidden />
+              {busy && !line.text ? "Thinking…" : "Thought"}
+            </summary>
+            <pre>{line.thinking}</pre>
+          </details>
+        )}
         {!!actions?.length && (
           <details className="log">
             <summary>
@@ -336,6 +348,7 @@ export interface ConversationProps {
     shareProject?: boolean,
     images?: string[],
     files?: TextAttachment[],
+    thinking?: ThinkingEffort,
   ) => Promise<void>
   decide: (id: string, allow: boolean) => Promise<void>
   stop: () => void
@@ -400,6 +413,21 @@ export function Conversation(props: ConversationProps) {
     setAccess(value)
     focus()
   }
+  const [thinking, setThinking] = useState<ThinkingEffort>(() => {
+    const saved = preference<ThinkingEffort>("flint.thinking", "off")
+    return thinkingEfforts.includes(saved) ? saved : "off"
+  })
+  function changeThinking(value: ThinkingEffort) {
+    localStorage.setItem("latent.flint.thinking", JSON.stringify(value))
+    setThinking(value)
+    focus()
+  }
+  const efforts = choice.engine === "flint" ? props.services.reasoning?.[choice.model] : undefined
+  const activeThinking: ThinkingEffort | undefined = efforts?.length
+    ? thinking === "off" || efforts.includes(thinking)
+      ? thinking
+      : "off"
+    : undefined
   const [fork, branch] = useState<number>()
   const [sending, wait] = useState(false)
   const [showContext, openContext] = useState(false)
@@ -511,6 +539,7 @@ export function Conversation(props: ConversationProps) {
         hosted && share ? true : undefined,
         images.length ? images : undefined,
         files.length ? files : undefined,
+        activeThinking,
       )
       setShare(false)
       setImages([])
@@ -802,6 +831,53 @@ export function Conversation(props: ConversationProps) {
                     }}
                   />
                   {!modelInHeading && <Models {...props} />}
+                  {efforts?.length ? (
+                    <Dropdown>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={"Thinking effort, " + activeThinking}
+                        isDisabled={busy || sending}
+                        className="accessTrigger"
+                      >
+                        <Brain size={15} />
+                        <span>
+                          {activeThinking === "off"
+                            ? "No think"
+                            : activeThinking === "xhigh"
+                              ? "XHigh"
+                              : activeThinking![0].toUpperCase() + activeThinking!.slice(1)}
+                        </span>
+                        <ChevronDown size={13} />
+                      </Button>
+                      <Dropdown.Popover placement="top start">
+                        <Dropdown.Menu
+                          aria-label="Thinking effort"
+                          selectionMode="single"
+                          disallowEmptySelection
+                          selectedKeys={[activeThinking ?? "off"]}
+                          onAction={(key) => changeThinking(key as ThinkingEffort)}
+                        >
+                          {(["off", ...efforts] as ThinkingEffort[]).map((level) => {
+                            const label =
+                              level === "off"
+                                ? "Off"
+                                : level === "xhigh"
+                                  ? "Extra high"
+                                  : level[0].toUpperCase() + level.slice(1)
+                            return (
+                              <Dropdown.Item key={level} id={level} textValue={label}>
+                                <span>{label}</span>
+                                {level === activeThinking && (
+                                  <Check size={14} className="shrink-0" aria-hidden />
+                                )}
+                              </Dropdown.Item>
+                            )
+                          })}
+                        </Dropdown.Menu>
+                      </Dropdown.Popover>
+                    </Dropdown>
+                  ) : null}
                   {agent && project && (
                     <ContextButton
                       thread={thread}
