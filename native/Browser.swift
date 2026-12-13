@@ -1,5 +1,51 @@
 import Cocoa
+import QuartzCore
 import WebKit
+
+@MainActor private final class ToolbarButton: NSButton {
+  private var hovered = false
+  private var tracking: NSTrackingArea?
+
+  override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    wantsLayer = true
+    layer?.cornerRadius = 6
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let tracking { removeTrackingArea(tracking) }
+    let area = NSTrackingArea(
+      rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+      owner: self, userInfo: nil)
+    addTrackingArea(area)
+    tracking = area
+  }
+
+  override func mouseEntered(with event: NSEvent) {
+    hovered = true
+    updateHover()
+  }
+
+  override func mouseExited(with event: NSEvent) {
+    hovered = false
+    updateHover()
+  }
+
+  private func updateHover() {
+    let color = hovered && isEnabled ? NSColor.labelColor.withAlphaComponent(0.08).cgColor : NSColor.clear.cgColor
+    if window != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+      NSAnimationContext.runAnimationGroup { ctx in
+        ctx.duration = 0.12
+        ctx.allowsImplicitAnimation = true
+        layer?.backgroundColor = color
+      }
+    } else {
+      layer?.backgroundColor = color
+    }
+  }
+}
 
 /// A disposable browsing context with no Latent message handler or shared data store.
 @MainActor final class Browser: NSView, WKNavigationDelegate, WKUIDelegate, NSTextFieldDelegate {
@@ -11,10 +57,13 @@ import WebKit
   weak var group: BrowserTabs?
   private let strip = BrowserTabStrip(frame: .zero)
   private var addTab: NSButton!
+  private let progressBar = NSView()
+  private var progressWidth: NSLayoutConstraint!
   private let note = NSTextField(
     wrappingLabelWithString: "Enter a web address or preview a local project.")
   private var observation: NSKeyValueObservation?
   private var titles: NSKeyValueObservation?
+  private var progressObs: NSKeyValueObservation?
 
   // Capture runtime console errors, warnings, uncaught exceptions and fetch/XHR
   // requests in-page without adding any WKScriptMessageHandler or touching credentials.
@@ -144,11 +193,12 @@ import WebKit
     address.setContentHuggingPriority(.defaultLow, for: .horizontal)
     func button(_ symbol: String, _ title: String, _ action: Selector) -> NSButton {
       let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: title)!
-      let button = NSButton(image: icon, target: self, action: action)
+      let button = ToolbarButton(image: icon, target: self, action: action)
       button.toolTip = title
       button.bezelStyle = .accessoryBarAction
       button.isBordered = false
-      button.widthAnchor.constraint(equalToConstant: 24).isActive = true
+      button.widthAnchor.constraint(equalToConstant: 26).isActive = true
+      button.heightAnchor.constraint(equalToConstant: 26).isActive = true
       return button
     }
     addTab = button("plus", "New tab (⌘T)", #selector(newTab))
@@ -162,13 +212,17 @@ import WebKit
       address, button("arrow.clockwise", "Reload", #selector(reload)),
     ])
     toolbar.spacing = 6
+    progressBar.wantsLayer = true
+    progressBar.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+    progressBar.alphaValue = 0
     note.alignment = .center
     note.textColor = .secondaryLabelColor
     note.font = .systemFont(ofSize: 14)
-    for child in [tabBar, toolbar, note, page] {
+    for child in [tabBar, toolbar, note, page, progressBar] {
       addSubview(child)
       child.translatesAutoresizingMaskIntoConstraints = false
     }
+    progressWidth = progressBar.widthAnchor.constraint(equalToConstant: 0)
     NSLayoutConstraint.activate([
       toolbar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
       toolbar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
@@ -184,12 +238,19 @@ import WebKit
       page.leadingAnchor.constraint(equalTo: leadingAnchor),
       page.trailingAnchor.constraint(equalTo: trailingAnchor),
       page.bottomAnchor.constraint(equalTo: bottomAnchor),
+      progressBar.topAnchor.constraint(equalTo: toolbar.bottomAnchor, constant: 2),
+      progressBar.leadingAnchor.constraint(equalTo: leadingAnchor),
+      progressBar.heightAnchor.constraint(equalToConstant: 2),
+      progressWidth,
       note.centerYAnchor.constraint(equalTo: centerYAnchor),
       note.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 24),
       note.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24),
     ])
     titles = page.observe(\.title, options: [.new]) { [weak self] _, _ in
       Task { @MainActor in self?.group?.visible?.updateTabs() }
+    }
+    progressObs = page.observe(\.estimatedProgress, options: [.new]) { [weak self] _, _ in
+      Task { @MainActor in self?.updateProgress() }
     }
     observation = page.observe(\.url, options: [.new]) { [weak self] _, _ in
       Task { @MainActor in
@@ -230,13 +291,42 @@ import WebKit
     ["https", "http"].contains(url.scheme?.lowercased() ?? "") && url.host != nil
       && url.user == nil && url.password == nil && url.port != 3300
   }
+  private func updateProgress() {
+    let p = page.estimatedProgress
+    let done = !page.isLoading || p >= 1.0
+    let targetWidth = bounds.width * CGFloat(done ? 1.0 : max(0.08, p))
+    let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    guard window != nil, !reduceMotion else {
+      progressWidth.constant = done ? 0 : targetWidth
+      progressBar.alphaValue = done ? 0 : 0.85
+      return
+    }
+    NSAnimationContext.runAnimationGroup { ctx in
+      ctx.duration = done ? 0.24 : 0.16
+      ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.16, 1.0, 0.3, 1.0)
+      ctx.allowsImplicitAnimation = true
+      progressWidth.animator().constant = targetWidth
+      progressBar.animator().alphaValue = done ? 0 : 0.85
+    }
+  }
   func open(_ url: URL) {
     guard Self.allowed(url) else {
       show("This address can’t be opened here.")
       return
     }
+    let wasHidden = page.isHidden
     lastLoadError = nil
     page.isHidden = false
+    if wasHidden, window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+      page.wantsLayer = true
+      page.alphaValue = 0
+      NSAnimationContext.runAnimationGroup { ctx in
+        ctx.duration = 0.18
+        ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.16, 1.0, 0.3, 1.0)
+        ctx.allowsImplicitAnimation = true
+        page.animator().alphaValue = 1
+      }
+    }
     window?.makeFirstResponder(page)
     address.stringValue = url.absoluteString
     page.load(URLRequest(url: url))

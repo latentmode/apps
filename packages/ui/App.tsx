@@ -527,6 +527,7 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
   })
   function threadRow(t: Thread) {
     const folder = t.project ? projectById.get(t.project) : undefined
+    const running = t.messages.at(-1)?.status === "running"
     return (
       <div className={"threadRow " + (t.id === threadId && !settingsPage ? "current" : "")} key={t.id}>
         <button
@@ -536,13 +537,16 @@ export default function App({ scenes }: { scenes?: typeof import("../../apps/sce
           aria-label={folder ? t.title : undefined}
           aria-describedby={folder ? "folder-" + t.id : undefined}
         >
-          {t.messages.at(-1)?.status === "running" && (
-            <i
-              className={t.approval ? "dot waiting" : "dot"}
-              title={t.approval ? "Permission requested" : "Working"}
-            />
-          )}
-          <span className="threadTitle ellipsis">{t.title}</span>
+          <span className="threadTitleRow">
+            <span className="threadTitle ellipsis">{t.title}</span>
+            {running && (
+              <i
+                className={t.approval ? "dot live waiting" : "dot live"}
+                title={t.approval ? "Permission requested" : "Live"}
+                aria-label={t.approval ? "Permission requested" : "Live"}
+              />
+            )}
+          </span>
           {folder && (
             <small id={"folder-" + t.id} className="threadProject ellipsis">
               {folder.title}

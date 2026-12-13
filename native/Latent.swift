@@ -1,5 +1,6 @@
 import Cocoa
 import CryptoKit
+import QuartzCore
 import UniformTypeIdentifiers
 import WebKit
 
@@ -14,6 +15,10 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
   private var window: NSWindow!
   private let split = NSSplitView()
   private var browser: Browser?
+  private var closingBrowser: Browser?
+  private var animatingBrowser = false
+  private var browserAnimationToken = 0
+  private var lastBrowserDivider: CGFloat?
   private var browserSession = ""
   private var tabs: [String: BrowserTabs] = [:]
   private var browserTabs: BrowserTabs {
@@ -234,25 +239,149 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
     }
   }
 
-  private func display(_ pane: Browser?) {
-    if browser !== pane {
-      let divider = browser?.frame.minX ?? floor(split.bounds.width * 0.56)
-      browser?.removeFromSuperview()
-      browser = pane
-      if let pane { split.addArrangedSubview(pane) }
-      split.adjustSubviews()
-      if let pane {
-        split.setPosition(divider, ofDividerAt: 0)
-        if pane.page.isHidden {
-          pane.address.selectText(nil)
-        } else {
-          window.makeFirstResponder(pane.page)
-        }
-      } else {
-        window.makeFirstResponder(content)
-      }
+  private func focusBrowser(_ pane: Browser) {
+    if pane.page.isHidden {
+      pane.address.selectText(nil)
+    } else {
+      window.makeFirstResponder(pane.page)
     }
-    pane?.updateTabs()
+  }
+
+  private func display(_ pane: Browser?) {
+    guard browser !== pane else {
+      pane?.updateTabs()
+      return
+    }
+    let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    let previous = browser
+    browserAnimationToken += 1
+    let token = browserAnimationToken
+
+    if previous == nil, let pane {
+      let width = split.bounds.width
+      let preferred = lastBrowserDivider ?? floor(width * 0.56)
+      let target = max(390, min(preferred, max(390, width - 335)))
+      var startDivider = width
+      if let closing = closingBrowser {
+        startDivider = closing.frame.minX
+        if closing !== pane {
+          closing.removeFromSuperview()
+          closing.alphaValue = 1
+        }
+        closingBrowser = nil
+      }
+      browser = pane
+      pane.wantsLayer = true
+      if pane.superview !== split {
+        split.addArrangedSubview(pane)
+      }
+      pane.updateTabs()
+      if reduceMotion || width <= 420 {
+        animatingBrowser = false
+        pane.alphaValue = 1
+        split.adjustSubviews()
+        split.setPosition(target, ofDividerAt: 0)
+        focusBrowser(pane)
+        return
+      }
+      animatingBrowser = true
+      split.adjustSubviews()
+      split.setPosition(startDivider, ofDividerAt: 0)
+      if startDivider >= width - 2 {
+        pane.alphaValue = 0
+      }
+      split.layoutSubtreeIfNeeded()
+      focusBrowser(pane)
+      NSAnimationContext.runAnimationGroup(
+        { ctx in
+          ctx.duration = 0.24
+          ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.16, 1.0, 0.3, 1.0)
+          ctx.allowsImplicitAnimation = true
+          split.animator().setPosition(target, ofDividerAt: 0)
+          pane.animator().alphaValue = 1
+        },
+        completionHandler: { [weak self, weak pane] in
+          Task { @MainActor in
+            guard let self, self.browserAnimationToken == token, let pane else { return }
+            self.animatingBrowser = false
+            pane.alphaValue = 1
+            self.split.setPosition(target, ofDividerAt: 0)
+          }
+        })
+      return
+    }
+
+    if let old = previous, pane == nil {
+      let width = split.bounds.width
+      let currentDivider = old.frame.minX
+      if currentDivider >= 390 && currentDivider <= width - 335 {
+        lastBrowserDivider = currentDivider
+      }
+      browser = nil
+      window.makeFirstResponder(content)
+      if reduceMotion || width <= 420 {
+        animatingBrowser = false
+        old.removeFromSuperview()
+        old.alphaValue = 1
+        closingBrowser = nil
+        split.adjustSubviews()
+        return
+      }
+      closingBrowser = old
+      animatingBrowser = true
+      old.wantsLayer = true
+      NSAnimationContext.runAnimationGroup(
+        { ctx in
+          ctx.duration = 0.20
+          ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+          ctx.allowsImplicitAnimation = true
+          split.animator().setPosition(width, ofDividerAt: 0)
+          old.animator().alphaValue = 0
+        },
+        completionHandler: { [weak self, weak old] in
+          Task { @MainActor in
+            guard let self, self.browserAnimationToken == token else { return }
+            old?.removeFromSuperview()
+            old?.alphaValue = 1
+            self.closingBrowser = nil
+            self.animatingBrowser = false
+            self.split.adjustSubviews()
+          }
+        })
+      return
+    }
+
+    if let old = previous, let pane {
+      if let closing = closingBrowser, closing !== old {
+        closing.removeFromSuperview()
+        closing.alphaValue = 1
+        closingBrowser = nil
+      }
+      let divider = old.frame.minX
+      if divider >= 390 && divider <= split.bounds.width - 335 {
+        lastBrowserDivider = divider
+      }
+      animatingBrowser = false
+      old.removeFromSuperview()
+      old.alphaValue = 1
+      browser = pane
+      pane.wantsLayer = true
+      split.addArrangedSubview(pane)
+      split.adjustSubviews()
+      split.setPosition(divider, ofDividerAt: 0)
+      pane.updateTabs()
+      if !reduceMotion {
+        pane.page.wantsLayer = true
+        pane.page.alphaValue = 0.92
+        NSAnimationContext.runAnimationGroup { ctx in
+          ctx.duration = 0.14
+          ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.16, 1.0, 0.3, 1.0)
+          ctx.allowsImplicitAnimation = true
+          pane.page.animator().alphaValue = 1
+        }
+      }
+      focusBrowser(pane)
+    }
   }
 
   // Only the authenticated Agent UI has this message handler. The inspected
@@ -336,7 +465,14 @@ final class Latent: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScr
   func splitView(
     _ splitView: NSSplitView, constrainMaxCoordinate proposed: CGFloat, ofSubviewAt index: Int
   ) -> CGFloat {
-    splitView.bounds.width - 335
+    animatingBrowser ? splitView.bounds.width : splitView.bounds.width - 335
+  }
+  func splitViewDidResizeSubviews(_ notification: Notification) {
+    guard !animatingBrowser, let browser, browser.superview === split else { return }
+    let pos = browser.frame.minX
+    if pos >= 390 && pos <= split.bounds.width - 335 {
+      lastBrowserDivider = pos
+    }
   }
   @objc private func focusAddress() {
     guard content != nil else { return }

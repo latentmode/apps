@@ -339,7 +339,7 @@ export function Bubble({
                   }
                 }}
               >
-                {copied ? <Check /> : <Copy />}
+                {copied ? <Check className="iconPop" /> : <Copy />}
               </IconButton>
             )}
             {retry && (
@@ -693,23 +693,25 @@ export function Conversation(props: ConversationProps) {
         </div>
       )}
       {thread && (
-        <ChatConversation aria-label="Messages" className="transcript">
-          <ChatConversation.Content className="contentWidth messages">
-            {thread.messages.map((line, i) => (
-              <Bubble
-                key={i}
-                line={line}
-                paused={!!thread.approval}
-                notify={props.notify}
-                branch={!busy ? () => edit(i) : undefined}
-                retry={
-                  !busy && i > 0 && thread.messages[i - 1].role === "user" ? () => edit(i - 1) : undefined
-                }
-              />
-            ))}
-          </ChatConversation.Content>
-          <ChatConversation.ScrollButton aria-label="Scroll to bottom" />
-        </ChatConversation>
+        <div className="transcriptWrap">
+          <ChatConversation aria-label="Messages" className="transcript" initial="instant" resize="instant">
+            <ChatConversation.Content className="contentWidth messages">
+              {thread.messages.map((line, i) => (
+                <Bubble
+                  key={i}
+                  line={line}
+                  paused={!!thread.approval}
+                  notify={props.notify}
+                  branch={!busy ? () => edit(i) : undefined}
+                  retry={
+                    !busy && i > 0 && thread.messages[i - 1].role === "user" ? () => edit(i - 1) : undefined
+                  }
+                />
+              ))}
+            </ChatConversation.Content>
+            <ChatConversation.ScrollButton aria-label="Scroll to bottom" />
+          </ChatConversation>
+        </div>
       )}
       {(!agent || project) && (
         <div className="contentWidth writebox">
